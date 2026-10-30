@@ -926,7 +926,7 @@ COMANDOS_CON_BASE = ("hoy", "manana", "cursar", "estado", "pc", "consumo", "qpce
 
 def _ejecutar(comando: str, chat_id) -> Respuesta:
     if comando in ("start", "ayuda", "help"):
-        return AYUDA, None
+        return AYUDA, _menu_servicios()[1]
     if comando == "cancelar":
         return "Listo, cancelado.", None
     menus = {"servicios": _menu_servicios, "qpc": _menu_qpc, "mc": _menu_mc, "pos": _menu_pos,
@@ -944,7 +944,13 @@ def _ejecutar(comando: str, chat_id) -> Respuesta:
     if comando in simples:
         return simples[comando](), None
     if comando not in COMANDOS_CON_BASE:
-        return "No entendí.\n\n" + AYUDA, None
+        texto = (
+            "No entendí ese comando.\n\n"
+            "🎛️ Centro de Control — Homelab\n"
+            "────────────────────────\n"
+            "Elegí una sección para gestionar o escribí /ayuda:"
+        )
+        return texto, _menu_servicios()[1]
 
     db = SessionLocal()
     try:
@@ -974,6 +980,7 @@ def _ejecutar(comando: str, chat_id) -> Respuesta:
 
 def _enviar(chat_id, respuesta: Respuesta) -> None:
     texto, botones = respuesta
+    print(f"[BOT_AUDIT] Enviando a chat_id={chat_id} (con_botones={bool(botones)}): {texto[:40]!r}", flush=True)
     if botones:
         telegram_api.enviar_mensaje(texto, chat_id=chat_id, botones=botones)
     else:
@@ -995,6 +1002,7 @@ def _procesar_update(update: dict) -> None:
     # Una contraseña escrita se borra del chat antes de contestar.
     borrar = _es_del_dueno(chat["id"]) and _espera_contrasena(chat["id"], texto)
     borrado = borrar and telegram_api.borrar_mensaje(chat["id"], mensaje.get("message_id"))
+    print(f"[BOT_AUDIT] Mensaje recibido id={mensaje.get('message_id')} texto={texto!r}", flush=True)
     respuesta = responder_completo(texto, chat["id"])
     if respuesta and borrar and not borrado:
         respuesta = (respuesta[0] + "\n\nNo pude borrar tu mensaje con la contraseña: borralo vos.", respuesta[1])
