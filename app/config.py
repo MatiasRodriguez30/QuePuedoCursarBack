@@ -47,3 +47,6 @@ PANEL_MC_USUARIO = os.environ.get("PANEL_MC_USUARIO", "Leciloft")
 POS_API_URL = os.environ.get("POS_API_URL", "http://127.0.0.1:8060")
 POS_PUBLICA_URL = os.environ.get("POS_PUBLICA_URL", "https://posapi.takana.online")
 POS_INTERNO_TOKEN = os.environ.get("POS_INTERNO_TOKEN", "")
+# Tablero de agentes agy (corre en el mismo servidor, en /srv/datos/orquestador-agy): el bot lo prende, apaga y da su
+# link a través de agy-kanban-control, que escucha sólo en 127.0.0.1.
+AGENTES_CONTROL_URL = os.environ.get("AGENTES_CONTROL_URL", "http://127.0.0.1:47998")

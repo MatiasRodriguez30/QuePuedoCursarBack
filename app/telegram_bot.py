@@ -46,30 +46,43 @@ EDAD_MAXIMA_MENSAJE = 600  # un comando de hace más de 10 min ya no tiene senti
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 AYUDA = (
-    "/servicios — elegí un servicio con botones\n"
+    "🎛️ Centro de Control Homelab — Comandos\n"
+    "───────────────────────────────────────\n"
+    "• /servicios — Menú interactivo con botones\n"
     "\n"
-    "Qué Puedo Cursar — /qpc\n"
-    "/hoy — agenda de hoy\n"
-    "/manana — agenda de mañana\n"
-    "/cursar — materias que podés cursar ahora\n"
-    "/qpcestado — API, base, dominio y recordatorio\n"
+    "📚 Qué Puedo Cursar (/qpc)\n"
+    "• /hoy — Agenda de hoy\n"
+    "• /manana — Agenda de mañana\n"
+    "• /cursar — Materias que podés cursar ahora\n"
+    "• /qpcestado — Estado de API, base y dominio\n"
     "\n"
-    "Servidor de Minecraft — /mc\n"
-    "/panelservidormc — panel de administración (link)\n"
-    "/token — código para entrar al panel\n"
+    "⛏️ Servidor de Minecraft (/mc)\n"
+    "• /panelservidormc — Panel de administración (link)\n"
+    "• /token — Código temporal de acceso\n"
     "\n"
-    "POS Takana — /pos\n"
-    "/posalta — dar de alta un usuario (el único lugar donde se crean)\n"
-    "/posusuarios — usuarios: nueva contraseña o borrar\n"
-    "/posestado — API y usuarios\n"
-    "/posbusqueda — búsqueda por significado: prender o apagar (apagada ahorra ~200 MB de RAM)\n"
+    "💳 POS Takana (/pos)\n"
+    "• /posalta — Dar de alta un usuario nuevo\n"
+    "• /posusuarios — Listar usuarios (cambiar clave o borrar)\n"
+    "• /posestado — Estado de API y usuarios\n"
+    "• /posbusqueda — Búsqueda por significado (on/off)\n"
     "\n"
-    "El equipo\n"
-    "/pc — batería, temperatura, RAM, discos, Wi-Fi\n"
-    "/consumo — cuánta energía gasta ahora\n"
-    "/estado — Qué Puedo Cursar + el equipo\n"
-    "/cancelar — corta un alta a medio hacer\n"
-    "/ayuda — esta lista"
+    "🎮 Streaming TV Box (/streaming)\n"
+    "• /streaming — Encender, apagar o ver estado de Sunshine\n"
+    "\n"
+    "🎓 Campus Virtual UTN (/campus)\n"
+    "• /campus — Menú del campus virtual\n"
+    "• /vencimientos — Próximas entregas y eventos del campus\n"
+    "• /materias — Lista de materias inscriptas\n"
+    "\n"
+    "🤖 Agentes agy (/agentes)\n"
+    "• /agentes — Prender, apagar o ver el tablero agy\n"
+    "\n"
+    "💻 Homelab & Equipo\n"
+    "• /pc — Batería, temperatura, RAM, discos y Wi-Fi\n"
+    "• /consumo — Consumo eléctrico actual\n"
+    "• /estado — Qué Puedo Cursar + el equipo\n"
+    "• /cancelar — Cancela una operación pendiente\n"
+    "• /ayuda — Muestra esta lista"
 )
 
 # Filas de botones: (texto, dato). El dato vuelve en el callback_query al tocarlo.
@@ -183,8 +196,11 @@ def _ultimo_deploy() -> str:
 
 
 def _servicios(db) -> str:
-    lineas = ["Servicios de Qué Puedo Cursar"]
-    lineas.append(f"• API: activa hace {sistema_info.duracion(time.time() - ARRANQUE)}")
+    lineas = [
+        "📚 Servicios de Qué Puedo Cursar",
+        "────────────────────────",
+        f"• ⏱️ API: activa hace {sistema_info.duracion(time.time() - ARRANQUE)}",
+    ]
     try:
         usuarios = db.query(func.count(models.Usuario.id)).scalar()
         try:
@@ -249,7 +265,11 @@ def _probar_panel_mc() -> str:
 
 
 def _panel_mc() -> str:
-    lineas = ["Panel de administración del servidor de Minecraft", "Link: " + config.PANEL_MC_URL]
+    lineas = [
+        "⛏️ Panel de administración del servidor de Minecraft",
+        "────────────────────────",
+        "Link: " + config.PANEL_MC_URL,
+    ]
     if config.PANEL_MC_URL_TAILSCALE:
         lineas.append("Por Tailscale: " + config.PANEL_MC_URL_TAILSCALE)
     lineas += [
@@ -277,7 +297,10 @@ def _token_panel() -> str:
 
 
 def _equipo() -> str:
-    lineas = ["El equipo"]
+    lineas = [
+        "💻 El equipo (Homelab)",
+        "────────────────────────",
+    ]
     b = sistema_info.bateria()
     lineas.append("• Batería: " + (sistema_info.describir_bateria(b) if b else "este equipo no tiene (o no se puede leer)"))
     t = sistema_info.temperatura_cpu()
@@ -353,8 +376,12 @@ def _pedir_pos(metodo: str, ruta: str, cuerpo: Optional[dict] = None, timeout: i
 
 
 def _pos_estado() -> str:
-    lineas = ["POS Takana", "• Web: https://pos.takana.online",
-              f"• API pública: {_probar_url(config.POS_PUBLICA_URL.rstrip('/') + '/openapi.json')}"]
+    lineas = [
+        "💳 POS Takana — Estado",
+        "────────────────────────",
+        "• Web: https://pos.takana.online",
+        f"• API pública: {_probar_url(config.POS_PUBLICA_URL.rstrip('/') + '/openapi.json')}",
+    ]
     usuarios, error = _pedir_pos("GET", "/api/interno/usuarios")
     lineas.append(f"• Usuarios: {len(usuarios)}" if error is None else "• Usuarios: " + error)
     return "\n".join(lineas)
@@ -364,13 +391,18 @@ def _pos_usuarios() -> Respuesta:
     usuarios, error = _pedir_pos("GET", "/api/interno/usuarios")
     if error:
         return error, None
-    alta = [("Dar de alta usuario", "pos:alta")]
+    alta = [("➕ Dar de alta usuario", "pos:alta")]
+    volver = [("⬅️ Volver a POS", "cmd:pos")]
     if not usuarios:
-        return "El POS no tiene usuarios todavía.", [alta]
-    texto = "Usuarios del POS:\n" + "\n".join(f"• {u['username']} ({u['rol']})" for u in usuarios)
-    botones = [[("Cambiar contraseña: " + u["username"], "pos:clave:" + u["username"]),
-                ("Borrar: " + u["username"], "pos:borrar:" + u["username"])] for u in usuarios]
-    return texto, botones + [alta]
+        return "El POS no tiene usuarios todavía.", [alta, volver]
+    texto = (
+        "👥 Usuarios del POS Takana:\n"
+        "────────────────────────\n"
+        + "\n".join(f"• {u['username']} ({u['rol']})" for u in usuarios)
+    )
+    botones = [[("🔑 Clave: " + u["username"], "pos:clave:" + u["username"]),
+                ("🗑️ Borrar: " + u["username"], "pos:borrar:" + u["username"])] for u in usuarios]
+    return texto, botones + [alta, volver]
 
 
 def _pos_alta_inicio(chat_id) -> Respuesta:
@@ -498,33 +530,338 @@ def _boton_pos(accion: str, chat_id) -> Optional[Respuesta]:
 
 # ─── Menús ────────────────────────────────────────────────────────────────────
 
+def _llamar_streaming(metodo: str, ruta: str, timeout: int = 5) -> Optional[dict]:
+    try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:47999{ruta}",
+            headers={"User-Agent": "TelegramBot/1.0"},
+            method=metodo,
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        logger.warning("Streaming controller error: %s", e)
+        return None
+
+
+def _menu_streaming() -> Respuesta:
+    info = _llamar_streaming("GET", "/status")
+    if not info:
+        return (
+            "🎮 Streaming TV Box (Moonlight / Sunshine)\n"
+            "Estado: ⚠️ Controlador local no responde\n\n"
+            "Revisá sunshine-control.service en el servidor.",
+            [[("⬅️ Volver a servicios", "cmd:servicios")]],
+        )
+
+    running = info.get("running", False)
+    web_url = info.get("web_url", "https://localhost:47990")
+
+    if running:
+        texto = (
+            "🎮 Streaming TV Box (Moonlight / Sunshine)\n"
+            "Estado: 🟢 Activo (Contenedor Docker encendido)\n\n"
+            f"🔗 Panel Web Sunshine:\n{web_url}\n"
+            "👤 Usuario: admin\n"
+            "🔑 Clave: admin123\n"
+            "📍 IP Servidor: 192.168.1.44\n\n"
+            "🎮 En la TV Box:\n"
+            "Abrí Moonlight para conectar tu DualShock 4 y jugar a New Super Mario Bros. Wii a 60 FPS."
+        )
+        botones = [
+            [("⏹️ Detener Streaming", "streaming:stop")],
+            [("🔄 Actualizar Estado", "cmd:streaming")],
+            [("⬅️ Volver a servicios", "cmd:servicios")],
+        ]
+    else:
+        texto = (
+            "🎮 Streaming TV Box (Moonlight / Sunshine)\n"
+            "Estado: 🔴 Detenido (Contenedor Docker apagado)\n\n"
+            "📍 IP Servidor: 192.168.1.44\n"
+            "👤 Usuario Sunshine: admin\n"
+            "🔑 Clave Sunshine: admin123\n\n"
+            "Tocá el botón para encender el servidor y jugar en el televisor."
+        )
+        botones = [
+            [("▶️ Iniciar Streaming", "streaming:start")],
+            [("🔄 Actualizar Estado", "cmd:streaming")],
+            [("⬅️ Volver a servicios", "cmd:servicios")],
+        ]
+    return texto, botones
+
+
+def _boton_streaming(accion: str, chat_id) -> Optional[Respuesta]:
+    if accion == "start":
+        res = _llamar_streaming("POST", "/start")
+        if res and res.get("ok"):
+            return "Iniciando Sunshine en Docker... 🎮\n\n" + _menu_streaming()[0], _menu_streaming()[1]
+        return "No se pudo iniciar el contenedor de Sunshine. Revisá los logs.", [
+            [("🔄 Reintentar", "streaming:start"), ("⬅️ Volver", "cmd:streaming")]
+        ]
+    if accion == "stop":
+        res = _llamar_streaming("POST", "/stop")
+        if res and res.get("ok"):
+            return "Streaming detenido correctamente. ⏹️\n\n" + _menu_streaming()[0], _menu_streaming()[1]
+        return "No se pudo detener el contenedor de Sunshine.", [
+            [("🔄 Reintentar", "streaming:stop"), ("⬅️ Volver", "cmd:streaming")]
+        ]
+    return _menu_streaming()
+
+
+def _llamar_campus(metodo: str, ruta: str, timeout: int = 15) -> Optional[dict]:
+    try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:47995{ruta}",
+            headers={"User-Agent": "TelegramBot/1.0"},
+            method=metodo,
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        logger.warning("Campus controller error: %s", e)
+        return None
+
+
+def _menu_campus() -> Respuesta:
+    return (
+        "🎓 Campus Virtual UTN FRM\n\n"
+        "Elegí qué querés consultar:",
+        [
+            [("⏰ Próximos Vencimientos", "campus:vencimientos")],
+            [("📚 Mis Materias", "campus:materias")],
+            [("⬅️ Volver a servicios", "cmd:servicios")],
+        ],
+    )
+
+
+def _boton_campus(accion: str, chat_id) -> Optional[Respuesta]:
+    partes = accion.split(":")
+    tipo = partes[0]
+
+    if tipo == "vencimientos":
+        res = _llamar_campus("GET", "/vencimientos")
+        if not res or not res.get("ok"):
+            return "No se pudieron obtener los vencimientos del campus.", [
+                [("🔄 Reintentar", "campus:vencimientos"), ("⬅️ Volver", "cmd:campus")]
+            ]
+        texto = "⏰ Próximos Vencimientos:\n\n" + (res.get("resultado") or "No hay vencimientos próximos.")
+        return texto, [[("⬅️ Volver a Campus", "cmd:campus")]]
+
+    if tipo == "materias":
+        res = _llamar_campus("GET", "/materias")
+        if not res or not res.get("ok"):
+            return "No se pudieron obtener las materias del campus.", [
+                [("🔄 Reintentar", "campus:materias"), ("⬅️ Volver", "cmd:campus")]
+            ]
+        materias = res.get("materias", [])
+        if not materias:
+            return "No tenés materias inscriptas actualmente.", [[("⬅️ Volver", "cmd:campus")]]
+
+        lineas = ["📚 Tus Materias:\n"]
+        botones: Botones = []
+        for m in materias:
+            cid = m["id"]
+            nom = m["name"].strip()
+            lineas.append(f"• {cid}: {nom}")
+            label = nom if len(nom) <= 28 else (nom[:25] + "...")
+            botones.append([(f"📘 {label}", f"campus:mat:{cid}")])
+
+        botones.append([("⬅️ Volver a Campus", "cmd:campus")])
+        return "\n".join(lineas), botones
+
+    if tipo == "mat":
+        cid = partes[1] if len(partes) > 1 else "0"
+        return (
+            f"🎯 Materia ID: {cid}\n¿Qué querés consultar de esta materia?",
+            [
+                [("⏰ Vencimientos", f"campus:venc:{cid}"), ("📝 Entregas", f"campus:entr:{cid}")],
+                [("📢 Avisos", f"campus:avis:{cid}")],
+                [("⬅️ Volver a materias", "campus:materias")],
+            ],
+        )
+
+    if tipo == "venc":
+        cid = partes[1] if len(partes) > 1 else "0"
+        res = _llamar_campus("GET", f"/vencimientos?course_id={cid}")
+        if not res or not res.get("ok"):
+            return f"No se pudieron obtener los vencimientos de la materia {cid}.", [
+                [("⬅️ Volver", f"campus:mat:{cid}")]
+            ]
+        texto = f"⏰ Vencimientos de la materia {cid}:\n\n" + (res.get("resultado") or "No hay vencimientos próximos.")
+        return texto, [[("⬅️ Volver a la materia", f"campus:mat:{cid}")]]
+
+    if tipo == "entr":
+        cid = partes[1] if len(partes) > 1 else "0"
+        res = _llamar_campus("GET", f"/entregas?course_id={cid}")
+        if not res or not res.get("ok"):
+            return f"No se pudieron obtener las entregas de la materia {cid}.", [
+                [("⬅️ Volver", f"campus:mat:{cid}")]
+            ]
+        texto = f"📝 Entregas / Tareas (Materia {cid}):\n\n" + (res.get("resultado") or "Sin tareas.")
+        return texto, [[("⬅️ Volver a la materia", f"campus:mat:{cid}")]]
+
+    if tipo == "avis":
+        cid = partes[1] if len(partes) > 1 else "0"
+        res = _llamar_campus("GET", f"/avisos?course_id={cid}&cantidad=5")
+        if not res or not res.get("ok"):
+            return f"No se pudieron obtener los avisos de la materia {cid}.", [
+                [("⬅️ Volver", f"campus:mat:{cid}")]
+            ]
+        texto = f"📢 Avisos de la materia {cid}:\n\n" + (res.get("resultado") or "Sin avisos.")
+        return texto, [[("⬅️ Volver a la materia", f"campus:mat:{cid}")]]
+
+    return _menu_campus()
+
+
+def _llamar_agentes(metodo: str, ruta: str, cuerpo: Optional[dict] = None, timeout: int = 35) -> Optional[dict]:
+    """Habla con agy-kanban-control. Devuelve el JSON también en errores HTTP (p. ej. el 409 de "hay agentes")."""
+    try:
+        datos = json.dumps(cuerpo).encode("utf-8") if cuerpo is not None else None
+        req = urllib.request.Request(
+            config.AGENTES_CONTROL_URL + ruta,
+            data=datos,
+            headers={"User-Agent": "TelegramBot/1.0", "Content-Type": "application/json"},
+            method=metodo,
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read().decode("utf-8"))
+        except Exception:
+            return None
+    except Exception as e:
+        logger.warning("Agentes controller error: %s", e)
+        return None
+
+
+def _texto_agentes(info: dict) -> str:
+    t = info.get("tareas") or {}
+    links = info.get("links") or {}
+    if info.get("estado") == "active":
+        return (
+            "🤖 Tablero de agentes (agy)\n"
+            "Estado: 🟢 Prendido\n\n"
+            f"Corriendo: {t.get('corriendo', 0)} · En cola: {t.get('en_cola', 0)} · Para revisar: {t.get('para_revisar', 0)}\n\n"
+            "🔗 Entrar al tablero:\n"
+            f"🏠 En casa: {links.get('casa', '?')}\n"
+            f"🌍 Desde afuera (Tailscale): {links.get('tailscale', '?')}"
+        )
+    texto = f"🤖 Tablero de agentes (agy)\nEstado: 🔴 Apagado ({info.get('estado', '?')})\n\nPrendelo para usar el tablero."
+    if t.get("para_revisar"):
+        texto += f"\nTenés {t['para_revisar']} tarea(s) para revisar."
+    return texto
+
+
+def _menu_agentes() -> Respuesta:
+    info = _llamar_agentes("GET", "/status", timeout=5)
+    if not info:
+        return (
+            "🤖 Tablero de agentes (agy)\n"
+            "Estado: ⚠️ Controlador local no responde\n\n"
+            "Revisá agy-kanban-control.service en el servidor.",
+            [[("⬅️ Volver a servicios", "cmd:servicios")]],
+        )
+    if info.get("estado") == "active":
+        principal = ("⏹️ Apagar tablero", "agentes:stop")
+    else:
+        principal = ("▶️ Prender tablero", "agentes:start")
+    return _texto_agentes(info), [
+        [principal],
+        [("🔄 Actualizar", "cmd:agentes")],
+        [("⬅️ Volver a servicios", "cmd:servicios")],
+    ]
+
+
+def _boton_agentes(accion: str, chat_id) -> Optional[Respuesta]:
+    if accion == "start":
+        res = _llamar_agentes("POST", "/start")
+        if res and res.get("ok"):
+            texto, botones = _menu_agentes()
+            return "Tablero prendido. ▶️\n\n" + texto, botones
+        detalle = f"\n{res['error']}" if res and res.get("error") else ""
+        return "No se pudo prender el tablero." + detalle, [
+            [("🔄 Reintentar", "agentes:start"), ("⬅️ Volver", "cmd:agentes")]
+        ]
+    if accion in ("stop", "stop!"):
+        # "stop" se niega si hay agentes trabajando; "stop!" es la confirmación de apagar igual.
+        res = _llamar_agentes("POST", "/stop", {"force": accion == "stop!"})
+        if res and res.get("ok"):
+            texto, botones = _menu_agentes()
+            return "Tablero apagado. ⏹️\n\n" + texto, botones
+        corriendo = ((res or {}).get("tareas") or {}).get("corriendo", 0)
+        if corriendo and accion == "stop":
+            return (
+                f"Hay {corriendo} agente(s) trabajando. Si apagás ahora se cortan "
+                "(después los podés Retomar desde el tablero). ¿Apagar igual?",
+                [[("Sí, apagar igual", "agentes:stop!"), ("Cancelar", "cmd:agentes")]],
+            )
+        detalle = f"\n{res['error']}" if res and res.get("error") else ""
+        return "No se pudo apagar el tablero." + detalle, [
+            [("🔄 Reintentar", "agentes:stop"), ("⬅️ Volver", "cmd:agentes")]
+        ]
+    return _menu_agentes()
+
+
 def _menu_servicios() -> Respuesta:
-    return "¿Qué servicio?", [
-        [("Qué Puedo Cursar", "cmd:qpc")],
-        [("Servidor de Minecraft", "cmd:mc")],
-        [("POS Takana", "cmd:pos")],
+    texto = (
+        "🎛️ Centro de Control — Homelab\n"
+        "────────────────────────\n"
+        "Elegí una sección para gestionar:"
+    )
+    return texto, [
+        [("📚 Qué Puedo Cursar", "cmd:qpc")],
+        [("⛏️ Servidor de Minecraft", "cmd:mc")],
+        [("💳 POS Takana", "cmd:pos")],
+        [("🎮 Streaming TV Box", "cmd:streaming")],
+        [("🎓 Campus UTN FRM", "cmd:campus")],
+        [("🤖 Tablero de Agentes (agy)", "cmd:agentes")],
     ]
 
 
 def _menu_qpc() -> Respuesta:
-    return "Qué Puedo Cursar", [
-        [("Agenda de hoy", "cmd:hoy"), ("Agenda de mañana", "cmd:manana")],
-        [("Materias para cursar", "cmd:cursar")],
-        [("Estado", "cmd:qpcestado")],
+    texto = (
+        "📚 Qué Puedo Cursar\n"
+        "────────────────────────\n"
+        "Consultá tu plan de estudio, materias habilitadas y horarios:"
+    )
+    return texto, [
+        [("📅 Agenda de hoy", "cmd:hoy"), ("📅 Agenda de mañana", "cmd:manana")],
+        [("📖 Materias para cursar", "cmd:cursar")],
+        [("📊 Estado del servicio", "cmd:qpcestado")],
+        [("⬅️ Volver a servicios", "cmd:servicios")],
     ]
 
 
 def _menu_mc() -> Respuesta:
-    return f"Servidor de Minecraft\nPanel: {_probar_panel_mc()}\n/panelservidormc — link\n/token — código de acceso", [
+    estado = _probar_panel_mc()
+    icono = "🟢" if "disponible" in estado.lower() or "ok" in estado.lower() else "🔴"
+    texto = (
+        "⛏️ Servidor de Minecraft\n"
+        "────────────────────────\n"
+        f"Panel: {estado} {icono}\n\n"
+        "Comandos directos:\n"
+        "• /panelservidormc — Link del panel\n"
+        "• /token — Solicitar código de acceso"
+    )
+    return texto, [
         [("Link del panel", "cmd:panelservidormc"), ("Código de acceso", "cmd:token")],
+        [("⬅️ Volver a servicios", "cmd:servicios")],
     ]
 
 
 def _menu_pos() -> Respuesta:
-    return "POS Takana\nLos usuarios del POS se dan de alta sólo desde acá.", [
-        [("Dar de alta usuario", "pos:alta")],
-        [("Usuarios", "cmd:posusuarios"), ("Estado", "cmd:posestado")],
-        [("Búsqueda por significado", "cmd:posbusqueda")],
+    texto = (
+        "💳 POS Takana\n"
+        "────────────────────────\n"
+        "Punto de venta y facturación.\n"
+        "Nota: Los usuarios del sistema sólo se dan de alta desde acá."
+    )
+    return texto, [
+        [("➕ Dar de alta usuario", "pos:alta")],
+        [("👥 Usuarios", "cmd:posusuarios"), ("📊 Estado de la API", "cmd:posestado")],
+        [("🔍 Búsqueda por significado", "cmd:posbusqueda")],
+        [("⬅️ Volver a servicios", "cmd:servicios")],
     ]
 
 
@@ -575,6 +912,12 @@ def responder_boton(dato: str, chat_id) -> Optional[Respuesta]:
         return _ejecutar(resto, chat_id)
     if tipo == "pos":
         return _boton_pos(resto, chat_id)
+    if tipo == "streaming":
+        return _boton_streaming(resto, chat_id)
+    if tipo == "campus":
+        return _boton_campus(resto, chat_id)
+    if tipo == "agentes":
+        return _boton_agentes(resto, chat_id)
     return None
 
 
@@ -587,9 +930,14 @@ def _ejecutar(comando: str, chat_id) -> Respuesta:
     if comando == "cancelar":
         return "Listo, cancelado.", None
     menus = {"servicios": _menu_servicios, "qpc": _menu_qpc, "mc": _menu_mc, "pos": _menu_pos,
-             "posusuarios": _pos_usuarios, "posbusqueda": _pos_busqueda}
+             "posusuarios": _pos_usuarios, "posbusqueda": _pos_busqueda, "streaming": _menu_streaming,
+             "campus": _menu_campus, "agentes": _menu_agentes}
     if comando in menus:
         return menus[comando]()
+    if comando in ("vencimientos", "campusvencimientos"):
+        return _boton_campus("vencimientos", chat_id)
+    if comando in ("materias", "campusmaterias"):
+        return _boton_campus("materias", chat_id)
     if comando == "posalta":
         return _pos_alta_inicio(chat_id)
     simples = {"panelservidormc": _panel_mc, "token": _token_panel, "posestado": _pos_estado}
@@ -610,7 +958,8 @@ def _ejecutar(comando: str, chat_id) -> Respuesta:
             return _equipo(), None
         if comando == "consumo":
             lineas = sistema_info.describir_consumo()
-            return ("\n".join(["Consumo del equipo"] + lineas) if lineas else "Este equipo no informa su consumo."), None
+            texto = ("\n".join(["Consumo del equipo", "────────────────────────"] + lineas) if lineas else "Este equipo no informa su consumo.")
+            return texto, None
         if comando == "qpcestado":
             return _servicios(db), None
         return _servicios(db) + "\n\n" + _equipo(), None
