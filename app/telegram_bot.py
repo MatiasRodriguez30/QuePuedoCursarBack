@@ -76,6 +76,7 @@ AYUDA = (
     "\n"
     "🤖 Agentes agy (/agentes)\n"
     "• /agentes — Prender, apagar o ver el tablero agy\n"
+    "• /tarea <repo>: <qué hacer> — Crear y ejecutar una tarea\n"
     "\n"
     "💻 Homelab & Equipo\n"
     "• /pc — Batería, temperatura, RAM, discos y Wi-Fi\n"
@@ -735,15 +736,39 @@ def _llamar_agentes(metodo: str, ruta: str, cuerpo: Optional[dict] = None, timeo
         return None
 
 
+def _tablero(metodo: str, ruta: str, cuerpo: Optional[dict] = None, timeout: int = 70) -> dict:
+    """Pide algo al tablero a través del controlador (que le agrega el token de control)."""
+    res = _llamar_agentes("POST", "/tablero", {"metodo": metodo, "ruta": ruta, "cuerpo": cuerpo}, timeout=timeout)
+    return res or {"ok": False, "error": "El controlador local no responde"}
+
+
+ESTADOS_AGENTES = {
+    "todo": "📝 Por hacer", "waiting": "⏳ Esperando otra tarea", "queued": "⏳ En cola", "running": "🏃 Corriendo",
+    "checking": "🧪 Verificando", "review": "👀 Para revisar", "failed": "❌ Con error", "listo": "✅ Listo",
+    "done": "🔀 Mergeada", "cleaning": "🧹 Limpiando",
+}
+VEREDICTOS = {"OK": "✅ se puede mergear", "CAMBIOS": "⚠️ sugiere cambios", "PROBLEMAS": "❌ encontró problemas",
+              "running": "⏳ revisando…", "queued": "⏳ en cola", "error": "— no se pudo revisar"}
+# Lo que espera para crearse mientras se elige el repo (por chat).
+_tarea_pendiente: Dict[str, str] = {}
+
+
+def _corto(texto: str, n: int) -> str:
+    texto = texto or ""
+    return texto if len(texto) <= n else texto[: n - 1] + "…"
+
+
 def _texto_agentes(info: dict) -> str:
     t = info.get("tareas") or {}
     links = info.get("links") or {}
+    gasto = info.get("gasto_hoy") or 0
     if info.get("estado") == "active":
         return (
             "🤖 Tablero de agentes (agy)\n"
             "Estado: 🟢 Prendido\n\n"
-            f"Corriendo: {t.get('corriendo', 0)} · En cola: {t.get('en_cola', 0)} · Para revisar: {t.get('para_revisar', 0)}\n\n"
-            "🔗 Entrar al tablero:\n"
+            f"Corriendo: {t.get('corriendo', 0)} · En cola: {t.get('en_cola', 0)} · Para revisar: {t.get('para_revisar', 0)} · Listas: {t.get('listas', 0)}\n"
+            + (f"Gasto de hoy: US${gasto:.3f}\n" if gasto else "")
+            + "\n🔗 Entrar al tablero:\n"
             f"🏠 En casa: {links.get('casa', '?')}\n"
             f"🌍 Desde afuera (Tailscale): {links.get('tailscale', '?')}"
         )
@@ -766,11 +791,126 @@ def _menu_agentes() -> Respuesta:
         principal = ("⏹️ Apagar tablero", "agentes:stop")
     else:
         principal = ("▶️ Prender tablero", "agentes:start")
+    t = info.get("tareas") or {}
+    pendientes = t.get("para_revisar", 0) + t.get("listas", 0)
     return _texto_agentes(info), [
-        [principal],
-        [("🔄 Actualizar", "cmd:agentes")],
+        [("📋 Para revisar" + (f" ({pendientes})" if pendientes else ""), "agentes:lista"), ("➕ Nueva tarea", "agentes:nueva")],
+        [principal, ("🔄 Actualizar", "cmd:agentes")],
         [("⬅️ Volver a servicios", "cmd:servicios")],
     ]
+
+
+def _agentes_lista() -> Respuesta:
+    res = _llamar_agentes("GET", "/tareas", timeout=5)
+    if not res or not res.get("ok"):
+        return "No pude leer las tareas del tablero.", [[("⬅️ Volver", "cmd:agentes")]]
+    tareas = res.get("tareas") or []
+    if not tareas:
+        return "🤖 No hay tareas para revisar. 🎉", [[("➕ Nueva tarea", "agentes:nueva")], [("⬅️ Volver", "cmd:agentes")]]
+    lineas = ["🤖 Tareas que piden atención", "────────────────────────"]
+    botones: Botones = []
+    for t in tareas[:12]:
+        icono = ESTADOS_AGENTES.get(t["estado"], t["estado"]).split()[0]
+        extra = []
+        if t.get("verificacion"):
+            extra.append("🧪✅" if t["verificacion"] == "ok" else "🧪❌")
+        if t.get("revision") in ("OK", "CAMBIOS", "PROBLEMAS"):
+            extra.append({"OK": "👁✅", "CAMBIOS": "👁⚠️", "PROBLEMAS": "👁❌"}[t["revision"]])
+        lineas.append(f"{icono} {t['titulo']} · {t['repo']} {' '.join(extra)}".rstrip())
+        botones.append([(_corto(f"{icono} {t['titulo']}", 40), f"agentes:t:{t['id']}")])
+    if len(tareas) > 12:
+        lineas.append(f"… y {len(tareas) - 12} más (abrí el tablero).")
+    botones.append([("🔄 Actualizar", "agentes:lista"), ("⬅️ Volver", "cmd:agentes")])
+    return "\n".join(lineas), botones
+
+
+def _agentes_tarea(tid: str, prefijo: str = "") -> Respuesta:
+    res = _llamar_agentes("GET", f"/tarea?id={urllib.parse.quote(tid)}", timeout=20)
+    if not res or not res.get("ok"):
+        return prefijo + "No encontré esa tarea (¿la borraron?).", [[("📋 Lista", "agentes:lista")]]
+    t = res["tarea"]
+    lineas = [f"🤖 {t['titulo']}", f"📁 {t['repo']} · {t.get('modelo') or '?'}", f"Estado: {ESTADOS_AGENTES.get(t['estado'], t['estado'])}"]
+    if t.get("archivos") is not None and t["estado"] not in ("todo", "queued", "waiting"):
+        lineas[-1] += f" · {t['archivos']} archivo(s)"
+    if t.get("costo"):
+        lineas.append(f"Costo: US${t['costo']:.3f}")
+    if t.get("verificacion"):
+        lineas.append("Verificación: " + ("✅ pasó" if t["verificacion"] == "ok" else "❌ falló"))
+    if t.get("revision"):
+        lineas.append("Revisión cruzada: " + VEREDICTOS.get(t["revision"], t["revision"]))
+    if t.get("error"):
+        lineas.append(f"\n⚠️ {_corto(t['error'], 500)}")
+    if t.get("revision_texto") and t.get("revision") in ("CAMBIOS", "PROBLEMAS"):
+        lineas.append("\n👁 " + _corto(t["revision_texto"], 1200))
+    if t.get("diffstat"):
+        lineas.append("\n" + _corto(t["diffstat"].rstrip(), 1200))
+    lineas.append("\n📝 " + _corto(t.get("prompt") or "", 300))
+    i = t["id"]
+    botones: Botones = []
+    if t["estado"] in ("review", "listo"):
+        botones += [[("📄 Ver cambios", f"agentes:d:{i}"), ("🔀 Mergear", f"agentes:m:{i}")],
+                    [("👁 Revisar de nuevo", f"agentes:rv:{i}"), ("🗑 Descartar", f"agentes:x:{i}")]]
+    elif t["estado"] == "failed":
+        botones += [[("↻ " + ("Arreglar" if t.get("verificacion") == "falla" else "Retomar"), f"agentes:r:{i}"), ("📄 Ver cambios", f"agentes:d:{i}")],
+                    [("🗑 Descartar", f"agentes:x:{i}")]]
+    elif t["estado"] == "todo":
+        botones.append([("▶️ Ejecutar", f"agentes:run:{i}")])
+    botones.append([("🔄 Actualizar", f"agentes:t:{i}"), ("📋 Lista", "agentes:lista")])
+    return prefijo + _corto("\n".join(lineas), 3900), botones
+
+
+def _agentes_diff(tid: str) -> Respuesta:
+    res = _tablero("GET", f"/api/tasks/{tid}/diff", timeout=30)
+    if not res.get("ok"):
+        return "No pude traer los cambios: " + str(res.get("error")), [[("⬅️ Volver", f"agentes:t:{tid}")]]
+    texto = (res.get("texto") or "").strip() or "Sin cambios."
+    if len(texto) > 3600:
+        texto = texto[:3600] + f"\n\n… ({len(texto) - 3600} caracteres más: mirá el diff completo en el tablero)"
+    return "📄 Cambios\n\n" + texto, [[("⬅️ Volver a la tarea", f"agentes:t:{tid}")]]
+
+
+def _agentes_accion(tid: str, ruta: str, ok_texto: str) -> Respuesta:
+    res = _tablero("POST", f"/api/tasks/{tid}/{ruta}")
+    if res.get("ok"):
+        return _agentes_tarea(tid, ok_texto + "\n\n") if ruta not in ("merge",) else (ok_texto, [[("📋 Lista", "agentes:lista"), ("⬅️ Tablero", "cmd:agentes")]])
+    return f"No se pudo: {_corto(str(res.get('error')), 1500)}", [[("⬅️ Volver a la tarea", f"agentes:t:{tid}")]]
+
+
+def _agentes_nueva(texto: str, chat_id) -> Respuesta:
+    """/tarea <descripción> o el botón ➕: crea la tarea y la ejecuta (modelo automático)."""
+    texto = (texto or "").strip()
+    if not texto:
+        _esperando[str(chat_id)] = ("agy_tarea",)
+        return (
+            "➕ Nueva tarea para los agentes\n\n"
+            "Escribí qué tiene que hacer. Para elegir el repositorio empezá con su nombre y dos puntos, "
+            "por ejemplo:\nprueba: agregar un endpoint /salud que devuelva ok\n\n/cancelar para salir.",
+            None,
+        )
+    res = _llamar_agentes("GET", "/repos", timeout=5)
+    repos = (res or {}).get("repos") or []
+    if not repos:
+        return "El tablero no tiene repositorios. Agregá uno desde la página del tablero.", [[("⬅️ Volver", "cmd:agentes")]]
+    m = re.match(r"^([\w.\-]+)\s*:\s*(.+)$", texto, re.S)
+    if m:
+        elegido = [r for r in repos if r["nombre"].lower() == m.group(1).lower()]
+        if elegido:
+            return _agentes_crear(elegido[0]["path"], m.group(2).strip())
+    if len(repos) == 1:
+        return _agentes_crear(repos[0]["path"], texto)
+    _tarea_pendiente[str(chat_id)] = texto
+    return "¿En qué repositorio?", [[(r["nombre"], f"agentes:repo:{i}")] for i, r in enumerate(repos[:10])] + [[("Cancelar", "cmd:agentes")]]
+
+
+def _agentes_crear(repo: str, prompt: str) -> Respuesta:
+    res = _tablero("POST", "/api/tasks", {"repo": repo, "prompt": prompt, "model": "auto", "run": True})
+    if not res.get("ok"):
+        botones: Botones = [[("⬅️ Volver", "cmd:agentes")]]
+        if "no responde" in str(res.get("error", "")):
+            botones.insert(0, [("▶️ Prender tablero", "agentes:start")])
+        return "No pude crear la tarea: " + str(res.get("error")), botones
+    t = res.get("task") or {}
+    return _agentes_tarea(t.get("id", ""), f"🚀 Tarea creada y en cola ({Path(repo).name}). Te aviso cuando termine.\n\n")
 
 
 def _boton_agentes(accion: str, chat_id) -> Optional[Respuesta]:
@@ -792,15 +932,95 @@ def _boton_agentes(accion: str, chat_id) -> Optional[Respuesta]:
         corriendo = ((res or {}).get("tareas") or {}).get("corriendo", 0)
         if corriendo and accion == "stop":
             return (
-                f"Hay {corriendo} agente(s) trabajando. Si apagás ahora se cortan "
-                "(después los podés Retomar desde el tablero). ¿Apagar igual?",
+                f"Hay {corriendo} agente(s) trabajando. Siguen corriendo con el tablero apagado y se "
+                "reenganchan al prenderlo, pero mientras tanto no se verifican ni avisan. ¿Apagar igual?",
                 [[("Sí, apagar igual", "agentes:stop!"), ("Cancelar", "cmd:agentes")]],
             )
         detalle = f"\n{res['error']}" if res and res.get("error") else ""
         return "No se pudo apagar el tablero." + detalle, [
             [("🔄 Reintentar", "agentes:stop"), ("⬅️ Volver", "cmd:agentes")]
         ]
+    if accion == "lista":
+        return _agentes_lista()
+    if accion == "nueva":
+        return _agentes_nueva("", chat_id)
+    tipo, _, tid = accion.partition(":")
+    if tipo == "repo":
+        texto = _tarea_pendiente.pop(str(chat_id), None)
+        repos = ((_llamar_agentes("GET", "/repos", timeout=5) or {}).get("repos")) or []
+        if not texto or not tid.isdigit() or int(tid) >= len(repos):
+            return "Se perdió la tarea pendiente: escribila de nuevo con /tarea.", None
+        return _agentes_crear(repos[int(tid)]["path"], texto)
+    if not re.fullmatch(r"[0-9a-f]{1,12}", tid or ""):
+        return _menu_agentes()
+    if tipo == "t":
+        return _agentes_tarea(tid)
+    if tipo == "d":
+        return _agentes_diff(tid)
+    if tipo == "m":
+        return "¿Mergear esta tarea en su rama base? Después se borran su rama y su worktree.", [
+            [("🔀 Sí, mergear", f"agentes:m!:{tid}"), ("Cancelar", f"agentes:t:{tid}")]
+        ]
+    if tipo == "m!":
+        return _agentes_accion(tid, "merge", "🔀 Mergeada.")
+    if tipo == "x":
+        return "¿Descartar los cambios de esta tarea? Se borran su rama y su worktree y vuelve a Por hacer.", [
+            [("🗑 Sí, descartar", f"agentes:x!:{tid}"), ("Cancelar", f"agentes:t:{tid}")]
+        ]
+    if tipo == "x!":
+        return _agentes_accion(tid, "discard", "🗑 Descartada.")
+    if tipo == "r":
+        return _agentes_accion(tid, "resume", "↻ En cola para seguir.")
+    if tipo == "rv":
+        return _agentes_accion(tid, "rereview", "👁 Revisión cruzada en cola.")
+    if tipo == "run":
+        return _agentes_accion(tid, "run", "▶️ En cola.")
     return _menu_agentes()
+
+
+# Eventos del tablero que se avisan por Telegram: (ícono, texto).
+AVISOS_AGENTES = {
+    "review": ("✅", "terminó, lista para revisar"),
+    "failed": ("❌", "falló"),
+    "reviewed": ("👁", "revisión cruzada"),
+    "escalated": ("⬆️", "se reintenta con el modelo grande"),
+    "stale": ("⏳", "está olvidada en Listo"),
+    "budget": ("💸", "tope de gasto"),
+    "plan": ("✂️", "plan"),
+}
+
+
+def _aviso_agente(e: dict) -> Optional[Respuesta]:
+    if e.get("type") not in AVISOS_AGENTES:
+        return None
+    icono, que = AVISOS_AGENTES[e["type"]]
+    if e.get("title"):
+        texto = f"{icono} Agentes · {e['title']} ({e.get('repo') or '?'})\n{e.get('text') or que}"
+    else:
+        texto = f"{icono} Agentes · {e.get('text') or que}"
+    botones = [[("🔍 Ver tarea", f"agentes:t:{e['taskId']}")]] if e.get("taskId") else [[("🤖 Tablero", "cmd:agentes")]]
+    return _corto(texto, 1500), botones
+
+
+def _vigilar_agentes(detener: threading.Event, intervalo: int = 20) -> None:
+    """Avisa por Telegram lo que pasa en el tablero (tareas terminadas, fallidas, revisadas…).
+    Al arrancar no repite lo viejo: arranca desde el último evento que haya."""
+    desde: Optional[int] = None
+    while True:
+        try:
+            res = _llamar_agentes("GET", f"/eventos?desde={desde or 0}", timeout=5)
+            if res and res.get("ok"):
+                seq = int(res.get("seq") or 0)
+                if desde is not None and seq >= desde:
+                    for e in res.get("eventos") or []:
+                        aviso = _aviso_agente(e)
+                        if aviso:
+                            telegram_api.enviar_mensaje(aviso[0], botones=aviso[1])
+                desde = seq
+        except Exception:
+            logger.exception("Telegram: falló la vigilancia del tablero de agentes")
+        if detener.wait(intervalo):
+            return
 
 
 def _menu_servicios() -> Respuesta:
@@ -893,6 +1113,11 @@ def responder_completo(texto: str, chat_id) -> Optional[Respuesta]:
             return _pos_alta_pedir_rol(texto)
         if esperando[0] in PASOS_CON_CONTRASENA:
             return _pos_recibir_contrasena(esperando, texto, chat_id)
+        if esperando[0] == "agy_tarea":
+            return _agentes_nueva(texto, chat_id)
+    if _normalizar_comando(texto) == "tarea":
+        partes = texto.strip().split(None, 1)
+        return _agentes_nueva(partes[1] if len(partes) > 1 else "", chat_id)
     return _ejecutar(_normalizar_comando(texto), chat_id)
 
 
@@ -1137,5 +1362,6 @@ def iniciar_bot() -> Optional[threading.Thread]:
     hilo.start()
     threading.Thread(target=_vigilar_energia, args=(detener,), daemon=True, name="telegram-energia").start()
     threading.Thread(target=_vigilar_temperatura, args=(detener,), daemon=True, name="telegram-temperatura").start()
+    threading.Thread(target=_vigilar_agentes, args=(detener,), daemon=True, name="telegram-agentes").start()
     logger.info("Bot de Telegram iniciado.")
     return hilo
