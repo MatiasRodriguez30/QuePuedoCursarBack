@@ -745,9 +745,9 @@ def _tablero(metodo: str, ruta: str, cuerpo: Optional[dict] = None, timeout: int
 ESTADOS_AGENTES = {
     "todo": "📝 Por hacer", "waiting": "⏳ Esperando otra tarea", "queued": "⏳ En cola", "running": "🏃 Corriendo",
     "checking": "🧪 Verificando", "review": "👀 Para revisar", "failed": "❌ Con error", "listo": "✅ Listo",
-    "done": "🔀 Mergeada", "cleaning": "🧹 Limpiando",
+    "done": "✅ Aceptada / mergeada", "cleaning": "🧹 Limpiando",
 }
-VEREDICTOS = {"OK": "✅ se puede mergear", "CAMBIOS": "⚠️ sugiere cambios", "PROBLEMAS": "❌ encontró problemas",
+VEREDICTOS = {"OK": "✅ se puede aceptar", "CAMBIOS": "⚠️ sugiere cambios", "PROBLEMAS": "❌ encontró problemas",
               "running": "⏳ revisando…", "queued": "⏳ en cola", "error": "— no se pudo revisar"}
 # Lo que espera para crearse mientras se elige el repo (por chat).
 _tarea_pendiente: Dict[str, str] = {}
@@ -847,12 +847,21 @@ def _agentes_tarea(tid: str, prefijo: str = "") -> Respuesta:
     lineas.append("\n📝 " + _corto(t.get("prompt") or "", 300))
     i = t["id"]
     botones: Botones = []
+    # Las tareas por carpeta trabajan directo en la carpeta: "aceptar" y "deshacer" en vez de mergear y descartar.
+    carpeta = t.get("modo") == "folder"
+    ok_txt = ("✅ Aceptar", "↩ Deshacer") if carpeta else ("🔀 Mergear", "🗑 Descartar")
     if t["estado"] in ("review", "listo"):
-        botones += [[("📄 Ver cambios", f"agentes:d:{i}"), ("🔀 Mergear", f"agentes:m:{i}")],
-                    [("👁 Revisar de nuevo", f"agentes:rv:{i}"), ("🗑 Descartar", f"agentes:x:{i}")]]
+        botones += [[("📄 Ver cambios", f"agentes:d:{i}"), (ok_txt[0], f"agentes:m:{i}")]]
+        if carpeta:
+            botones.append([("✍️ Pedir más", f"agentes:mas:{i}"), (ok_txt[1], f"agentes:x:{i}")])
+            botones.append([("👁 Revisar de nuevo", f"agentes:rv:{i}")])
+        else:
+            botones.append([("👁 Revisar de nuevo", f"agentes:rv:{i}"), (ok_txt[1], f"agentes:x:{i}")])
     elif t["estado"] == "failed":
         botones += [[("↻ " + ("Arreglar" if t.get("verificacion") == "falla" else "Retomar"), f"agentes:r:{i}"), ("📄 Ver cambios", f"agentes:d:{i}")],
-                    [("🗑 Descartar", f"agentes:x:{i}")]]
+                    [(ok_txt[1], f"agentes:x:{i}")]]
+    elif t["estado"] == "done" and carpeta:
+        botones.append([(ok_txt[1], f"agentes:x:{i}")])
     elif t["estado"] == "todo":
         botones.append([("▶️ Ejecutar", f"agentes:run:{i}")])
     botones.append([("🔄 Actualizar", f"agentes:t:{i}"), ("📋 Lista", "agentes:lista")])
@@ -867,6 +876,34 @@ def _agentes_diff(tid: str) -> Respuesta:
     if len(texto) > 3600:
         texto = texto[:3600] + f"\n\n… ({len(texto) - 3600} caracteres más: mirá el diff completo en el tablero)"
     return "📄 Cambios\n\n" + texto, [[("⬅️ Volver a la tarea", f"agentes:t:{tid}")]]
+
+
+def _modo_tarea(tid: str) -> str:
+    """'folder' si la tarea trabaja directo en una carpeta; 'worktree' si es una de las viejas con rama."""
+    res = _llamar_agentes("GET", f"/tarea?id={urllib.parse.quote(tid)}", timeout=10)
+    return ((res or {}).get("tarea") or {}).get("modo") or "worktree"
+
+
+def _agentes_deshacer(tid: str, forzar: bool = False) -> Respuesta:
+    """Deshace lo que hizo una tarea por carpeta. Si después se tocaron los mismos archivos, pide confirmación."""
+    res = _tablero("POST", f"/api/tasks/{tid}/undo", {"force": True} if forzar else {})
+    if res.get("ok"):
+        return _agentes_tarea(tid, "↩ Deshecho: la carpeta volvió a como estaba.\n\n")
+    if res.get("needsForce"):
+        return (f"⚠️ {_corto(str(res.get('error')), 800)}\n\n¿Deshacer igual?",
+                [[("↩ Sí, deshacer igual", f"agentes:xf:{tid}"), ("Cancelar", f"agentes:t:{tid}")]])
+    return f"No se pudo deshacer: {_corto(str(res.get('error')), 1500)}", [[("⬅️ Volver a la tarea", f"agentes:t:{tid}")]]
+
+
+def _agentes_mas(tid: str, texto: str) -> Respuesta:
+    """Reclamo escrito desde el celular: el agente sigue en la misma carpeta con lo que falta."""
+    texto = (texto or "").strip()
+    if not texto:
+        return "No escribiste nada. Tocá ✍️ Pedir más de nuevo.", [[("⬅️ Volver a la tarea", f"agentes:t:{tid}")]]
+    res = _tablero("POST", f"/api/tasks/{tid}/resume", {"note": texto})
+    if res.get("ok"):
+        return _agentes_tarea(tid, "↻ El agente retoma con tus indicaciones. Te aviso cuando termine.\n\n")
+    return f"No se pudo: {_corto(str(res.get('error')), 1500)}", [[("⬅️ Volver a la tarea", f"agentes:t:{tid}")]]
 
 
 def _agentes_accion(tid: str, ruta: str, ok_texto: str) -> Respuesta:
@@ -957,18 +994,35 @@ def _boton_agentes(accion: str, chat_id) -> Optional[Respuesta]:
         return _agentes_tarea(tid)
     if tipo == "d":
         return _agentes_diff(tid)
+    if tipo == "mas":
+        # El próximo mensaje de texto es el reclamo (se maneja en responder_completo).
+        _esperando[str(chat_id)] = ("agy_mas", tid)
+        return ("✍️ Escribí qué falta o qué está mal. El agente sigue en la misma carpeta con lo que digas.\n\n"
+                "/cancelar para salir."), [[("⬅️ Volver a la tarea", f"agentes:t:{tid}")]]
+    carpeta = _modo_tarea(tid) == "folder" if tipo in ("m", "m!", "x", "x!", "xf") else False
     if tipo == "m":
+        if carpeta:
+            return "¿Aceptar esta tarea? Lo que hizo ya está en la carpeta: aceptar solo la da por buena.", [
+                [("✅ Sí, aceptar", f"agentes:m!:{tid}"), ("Cancelar", f"agentes:t:{tid}")]
+            ]
         return "¿Mergear esta tarea en su rama base? Después se borran su rama y su worktree.", [
             [("🔀 Sí, mergear", f"agentes:m!:{tid}"), ("Cancelar", f"agentes:t:{tid}")]
         ]
     if tipo == "m!":
-        return _agentes_accion(tid, "merge", "🔀 Mergeada.")
+        return _agentes_accion(tid, "merge", "✅ Aceptada." if carpeta else "🔀 Mergeada.")
     if tipo == "x":
+        if carpeta:
+            return ("¿Deshacer lo que hizo esta tarea? Los archivos que cambió vuelven a como estaban y los que creó se "
+                    "borran de la carpeta. La tarea vuelve a Por hacer."), [
+                [("↩ Sí, deshacer", f"agentes:x!:{tid}"), ("Cancelar", f"agentes:t:{tid}")]
+            ]
         return "¿Descartar los cambios de esta tarea? Se borran su rama y su worktree y vuelve a Por hacer.", [
             [("🗑 Sí, descartar", f"agentes:x!:{tid}"), ("Cancelar", f"agentes:t:{tid}")]
         ]
     if tipo == "x!":
-        return _agentes_accion(tid, "discard", "🗑 Descartada.")
+        return _agentes_deshacer(tid) if carpeta else _agentes_accion(tid, "discard", "🗑 Descartada.")
+    if tipo == "xf":
+        return _agentes_deshacer(tid, forzar=True)
     if tipo == "r":
         return _agentes_accion(tid, "resume", "↻ En cola para seguir.")
     if tipo == "rv":
@@ -985,6 +1039,7 @@ AVISOS_AGENTES = {
     "reviewed": ("👁", "revisión cruzada"),
     "escalated": ("⬆️", "se reintenta con el modelo grande"),
     "stale": ("⏳", "está olvidada en Listo"),
+    "guard": ("⚠️", "un revisor tocó archivos"),
     "budget": ("💸", "tope de gasto"),
     "plan": ("✂️", "plan"),
 }
@@ -1115,6 +1170,8 @@ def responder_completo(texto: str, chat_id) -> Optional[Respuesta]:
             return _pos_recibir_contrasena(esperando, texto, chat_id)
         if esperando[0] == "agy_tarea":
             return _agentes_nueva(texto, chat_id)
+        if esperando[0] == "agy_mas":
+            return _agentes_mas(esperando[1], texto)
     if _normalizar_comando(texto) == "tarea":
         partes = texto.strip().split(None, 1)
         return _agentes_nueva(partes[1] if len(partes) > 1 else "", chat_id)
