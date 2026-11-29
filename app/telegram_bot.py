@@ -1466,7 +1466,20 @@ def _menu_servicios() -> Respuesta:
         [("🤖 Tablero de Agentes (agy)", "cmd:agentes")],
         [("🚀 Agente agy #2 (Docker)", "cmd:agy2")],
         [("🖥️ Panel del Homelab", "cmd:panel")],
+        [("📝 Práctica Arquitectura", "cmd:arqui")],
     ]
+
+
+def _menu_arqui() -> Respuesta:
+    texto = (
+        "📝 Práctica de teoría — Arquitectura de Computadoras\n"
+        "────────────────────────\n"
+        "Santo Grial U4 (Blue), U5 (MEI) y U6 (8088), con opción múltiple.\n\n"
+        "Abrila desde el celular:\n"
+        "https://arqui.takana.online\n\n"
+        "Tip: en el navegador, Agregar a pantalla de inicio la deja como app."
+    )
+    return texto, [[("⬅️ Volver a servicios", "cmd:servicios")]]
 
 
 def _menu_panel() -> Respuesta:
@@ -1621,7 +1634,7 @@ def _ejecutar(comando: str, chat_id) -> Respuesta:
     menus = {"servicios": _menu_servicios, "qpc": _menu_qpc, "mc": _menu_mc, "pos": _menu_pos,
              "posusuarios": _pos_usuarios, "posbusqueda": _pos_busqueda, "streaming": _menu_streaming,
              "campus": _menu_campus, "agentes": _menu_agentes, "agy2": _menu_agy2,
-             "panel": _menu_panel}
+             "panel": _menu_panel, "arqui": _menu_arqui}
     if comando in menus:
         return menus[comando]()
     if comando in ("agenda", "fechas", "agendatodo"):

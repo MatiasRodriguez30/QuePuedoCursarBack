@@ -357,7 +357,7 @@ def _datos(botones):
     return [d for fila in botones for _, d in fila]
 
 
-SERVICIOS = ["cmd:agenda", "cmd:qpc", "cmd:mc", "cmd:pos", "cmd:streaming", "cmd:campus", "cmd:agentes", "cmd:agy2"]
+SERVICIOS = ["cmd:agenda", "cmd:qpc", "cmd:mc", "cmd:pos", "cmd:streaming", "cmd:campus", "cmd:agentes", "cmd:agy2", "cmd:panel", "cmd:arqui"]
 
 
 def test_servicios_ofrece_cada_servicio_con_botones(configurado, bot_db):
@@ -649,3 +649,9 @@ def test_si_no_puede_borrar_la_contrasena_avisa(pos, monkeypatch):
     telegram_bot.responder_boton("pos:clave:juan", CHAT)
     telegram_bot._procesar_update({"update_id": 1, "message": {"message_id": 5, "text": "clave-nueva-99", "chat": {"id": 555}, "date": telegram_bot.time.time()}})
     assert "borralo vos" in enviados[-1]
+
+
+def test_practica_arquitectura_muestra_el_link(configurado, bot_db):
+    texto, botones = telegram_bot.responder_boton("cmd:arqui", CHAT)
+    assert "https://arqui.takana.online" in texto
+    assert _datos(botones) == ["cmd:servicios"]
