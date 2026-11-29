@@ -5,7 +5,12 @@ test_eventos.py — Agenda: eventos institucionales (para todos) vs personales
 Reproduce el bug reportado: un evento personal creado por un ADMIN no debe
 aparecer en la agenda de otro usuario.
 """
+from datetime import date, timedelta
+
 from app import auth, models
+
+# La agenda sólo lista eventos de hoy en adelante: una fecha fija vence y rompe los tests.
+FUTURA = (date.today() + timedelta(days=30)).isoformat()
 
 
 def _headers(db_session, usuario):
@@ -25,7 +30,7 @@ def test_evento_personal_de_admin_no_se_ve_en_la_agenda_de_otro_usuario(client, 
 
     r = client.post(
         "/eventos",
-        json={"titulo": "Rendir oral", "fecha": "2026-09-30", "personal": True},
+        json={"titulo": "Rendir oral", "fecha": FUTURA, "personal": True},
         headers=h_admin,
     )
     assert r.status_code == 201
@@ -43,7 +48,7 @@ def test_evento_institucional_se_ve_para_todos(client, db_session, admin_user, u
 
     r = client.post(
         "/eventos",
-        json={"titulo": "6° Mesas de examen", "fecha": "2026-09-30", "personal": False},
+        json={"titulo": "6° Mesas de examen", "fecha": FUTURA, "personal": False},
         headers=h_admin,
     )
     assert r.status_code == 201

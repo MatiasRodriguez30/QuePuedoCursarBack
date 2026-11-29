@@ -420,13 +420,18 @@ def _pedir_gemini(prompt: str, timeout: int, intentos: int = 2) -> Optional[list
         if intento:
             pausa.sleep(3)
         pool = futures.ThreadPoolExecutor(max_workers=max(1, len(config.GEMINI_MODELOS)))
+        pedidos = []
         try:
             pedidos = [pool.submit(_pedir_modelo, m, cuerpo, timeout) for m in config.GEMINI_MODELOS]
             for f in futures.as_completed(pedidos):
                 if f.result() is not None:
                     return f.result()
         finally:
-            pool.shutdown(wait=False, cancel_futures=True)  # los que tardan terminan solos
+            # Igual que shutdown(cancel_futures=True), que no existe en Python 3.8:
+            # se cancelan los que no arrancaron y los que tardan terminan solos.
+            for p in pedidos:
+                p.cancel()
+            pool.shutdown(wait=False)
     return None
 
 
