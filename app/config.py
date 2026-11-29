@@ -35,6 +35,13 @@ TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 # Cuenta de Qué Puedo Cursar a la que responde el bot (/hoy, /cursar...).
 TELEGRAM_USUARIO_EMAIL = os.environ.get("TELEGRAM_USUARIO_EMAIL", "")
+# Agenda por voz (app/notas_voz.py): Gemini entiende el texto dictado y arma los eventos.
+# Sin clave (o si Gemini falla) se usa el extractor por reglas. A Google le llega sólo el texto, nunca el audio.
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+# Se le pregunta a todos a la vez y gana el primero que contesta: en el plan gratis cualquier modelo puede dar 503 (alta demanda) o colgarse.
+# Los alias genéricos (gemini-flash, gemini-pro) no existen en la API; gemini-flash-latest se colgaba.
+GEMINI_MODELOS = [m.strip() for m in os.environ.get(
+    "GEMINI_MODELOS", "gemini-3.5-flash,gemini-3.6-flash,gemini-3.7-flash,gemini-3-flash-preview,gemini-3.5-flash-lite,gemini-flash-lite-latest").split(",") if m.strip()]
 # Dominio público de la API: el bot lo consulta en /servicios (prueba de punta a punta).
 API_PUBLICA_URL = os.environ.get("API_PUBLICA_URL", "https://quepuedocursar.takana.online")
 # Panel de administración del servidor de Minecraft (corre en el mismo servidor, SOLO en la red de casa / Tailscale): el bot da el

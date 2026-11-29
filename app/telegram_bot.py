@@ -32,7 +32,7 @@ from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy import func
 
-from app import config, models, sistema_info, telegram_api
+from app import config, models, notas_voz, sistema_info, telegram_api
 from app.database import DB_PATH, SessionLocal
 from app.routers.consultas import _estados_map, _puede_cursar
 from app.scheduler import _ahora_argentina, _formatear_texto, _segundos_hasta_proximo_envio, eventos_visibles
@@ -49,6 +49,13 @@ AYUDA = (
     "🎛️ Centro de Control Homelab — Comandos\n"
     "───────────────────────────────────────\n"
     "• /servicios — Menú interactivo con botones\n"
+    "\n"
+    "🎙️ Agenda por voz\n"
+    "• Mandame una nota de voz (o un texto) con fechas y la anoto\n"
+    "  ej.: «el jueves a las 18 parcial de física»\n"
+    "• /agenda — Tus próximas fechas, ordenadas\n"
+    "• También corrige: «el parcial se pasó al jueves», «cancelá el dentista»\n"
+    "• /anotar <texto> — Anotar escribiendo\n"
     "\n"
     "📚 Qué Puedo Cursar (/qpc)\n"
     "• /hoy — Agenda de hoy\n"
@@ -77,6 +84,9 @@ AYUDA = (
     "🤖 Agentes agy (/agentes)\n"
     "• /agentes — Prender, apagar o ver el tablero agy\n"
     "• /tarea <repo>: <qué hacer> — Crear y ejecutar una tarea\n"
+    "\n"
+    "🚀 Agente agy #2 en Docker (/agy2)\n"
+    "• /agy2 — Prender, apagar o ver estado del agente 2\n"
     "\n"
     "💻 Homelab & Equipo\n"
     "• /pc — Batería, temperatura, RAM, discos y Wi-Fi\n"
@@ -609,6 +619,80 @@ def _boton_streaming(accion: str, chat_id) -> Optional[Respuesta]:
     return _menu_streaming()
 
 
+def _llamar_agy2(metodo: str, ruta: str, timeout: int = 5) -> Optional[dict]:
+    try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:47993{ruta}",
+            headers={"User-Agent": "TelegramBot/1.0"},
+            method=metodo,
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        logger.warning("AGY2 controller error: %s", e)
+        return None
+
+
+def _menu_agy2() -> Respuesta:
+    info = _llamar_agy2("GET", "/status")
+    if not info:
+        return (
+            "🚀 Agente agy #2 (Docker)\n"
+            "Estado: ⚠️ Controlador local no responde\n\n"
+            "Revisá agy2-control.service en el servidor.",
+            [[("⬅️ Volver a servicios", "cmd:servicios")]],
+        )
+
+    running = info.get("running", False)
+
+    if running:
+        texto = (
+            "🚀 Agente agy #2 (Docker)\n"
+            "Estado: 🟢 Activo (Contenedor Docker encendido)\n\n"
+            "📦 Contenedor: agy-worker2\n"
+            "💻 Hostname: dev-workstation-02 (Aislado)\n"
+            "📂 Workspace: /home/leciloft\n\n"
+            "Para interactuar desde tu terminal:\n"
+            "👉 `docker exec -it agy-worker2 agy`"
+        )
+        botones = [
+            [("⏹️ Detener Agente 2", "agy2:stop")],
+            [("🔄 Actualizar Estado", "cmd:agy2")],
+            [("⬅️ Volver a servicios", "cmd:servicios")],
+        ]
+    else:
+        texto = (
+            "🚀 Agente agy #2 (Docker)\n"
+            "Estado: 🔴 Detenido (Contenedor Docker apagado)\n\n"
+            "📦 Contenedor: agy-worker2\n\n"
+            "Tocá el botón para encender el contenedor y poder usar la segunda cuenta."
+        )
+        botones = [
+            [("▶️ Iniciar Agente 2", "agy2:start")],
+            [("🔄 Actualizar Estado", "cmd:agy2")],
+            [("⬅️ Volver a servicios", "cmd:servicios")],
+        ]
+    return texto, botones
+
+
+def _boton_agy2(accion: str, chat_id) -> Optional[Respuesta]:
+    if accion == "start":
+        res = _llamar_agy2("POST", "/start")
+        if res and res.get("ok"):
+            return "Iniciando Agente 2 en Docker... 🚀\n\n" + _menu_agy2()[0], _menu_agy2()[1]
+        return "No se pudo iniciar el contenedor agy-worker2. Revisá los logs.", [
+            [("🔄 Reintentar", "agy2:start"), ("⬅️ Volver", "cmd:agy2")]
+        ]
+    if accion == "stop":
+        res = _llamar_agy2("POST", "/stop")
+        if res and res.get("ok"):
+            return "Agente 2 detenido correctamente. ⏹️\n\n" + _menu_agy2()[0], _menu_agy2()[1]
+        return "No se pudo detener el contenedor agy-worker2.", [
+            [("🔄 Reintentar", "agy2:stop"), ("⬅️ Volver", "cmd:agy2")]
+        ]
+    return _menu_agy2()
+
+
 def _llamar_campus(metodo: str, ruta: str, timeout: int = 15) -> Optional[dict]:
     try:
         req = urllib.request.Request(
@@ -1078,6 +1162,294 @@ def _vigilar_agentes(detener: threading.Event, intervalo: int = 20) -> None:
             return
 
 
+# ─── Agenda por voz ───────────────────────────────────────────────────────────
+# Nota de voz → transcriptor local (app/notas_voz.py, servicio
+# transcriptor-control en 127.0.0.1:47994) → fechas → eventos personales de la
+# cuenta de TELEGRAM_USUARIO_EMAIL (los mismos que se ven en la web y en /hoy).
+
+DIAS_AGENDA = 90
+MAX_AGENDA = 40
+DURACION_MAXIMA_VOZ = 600  # segundos
+# Texto dictado que no traía fecha, a la espera de que el dueño diga cuándo.
+_notas_sin_fecha: Dict[str, str] = {}
+
+
+def _horario(hora) -> str:
+    return hora.strftime("%H:%M") if hora else "Todo el día"
+
+
+# Para el botón «Deshacer»: qué revertir de cada mensaje que cambió la agenda.
+# En memoria (un reinicio los pierde) y sólo los últimos MAX_DESHACER.
+_deshacer: Dict[int, List[dict]] = {}
+MAX_DESHACER = 30
+
+
+def _campos(e: "models.Evento") -> dict:
+    return {"titulo": e.titulo, "descripcion": e.descripcion, "fecha": e.fecha, "hora_inicio": e.hora_inicio}
+
+
+def _agenda_para_ia(db, usuario) -> list:
+    """Los eventos personales que Gemini puede corregir: de una semana atrás a un año adelante."""
+    hoy = _ahora_argentina().date()
+    eventos = (db.query(models.Evento)
+               .filter(models.Evento.personal == True, models.Evento.creado_por_id == usuario.id)  # noqa: E712
+               .filter(models.Evento.fecha >= hoy - timedelta(days=7), models.Evento.fecha <= hoy + timedelta(days=365))
+               .order_by(models.Evento.fecha, models.Evento.hora_inicio).limit(150).all())
+    return [notas_voz.EventoAgenda(e.id, e.fecha, e.hora_inicio, e.titulo) for e in eventos]
+
+
+# Texto que no se pudo procesar porque Gemini no contestó: (texto, dictado), por chat.
+_notas_sin_ia: Dict[str, Tuple[str, bool]] = {}
+
+
+def _guardar_notas(texto: str, chat_id, dictado: bool = True, pendiente: Optional[str] = None,
+                   preguntar: bool = True, modo_simple: bool = False) -> Optional[Respuesta]:
+    """Anota, corrige o borra eventos según `texto`. Si no hay nada que hacer:
+    con `preguntar` pide la fecha (y guarda `pendiente`, por defecto el mismo
+    texto); sin `preguntar` devuelve None. Si Gemini no contesta, no anota a
+    ciegas: ofrece reintentar o anotar en `modo_simple` (sólo reglas)."""
+    texto = texto.strip()
+    db = SessionLocal()
+    try:
+        usuario = _usuario_del_bot(db)
+        if usuario is None:
+            if not preguntar:
+                return None
+            return "No sé en qué cuenta anotarlo: falta TELEGRAM_USUARIO_EMAIL en el .env del bot.", None
+        acciones, motor = notas_voz.interpretar(texto, _ahora_argentina(), _agenda_para_ia(db, usuario),
+                                                usar_gemini=not modo_simple)
+        oido = f"🗣️ «{_corto(texto, 600)}»\n\n" if dictado else ""
+        if motor == "caido":
+            if not acciones and not preguntar:
+                return None  # un texto suelto sin fecha: que siga como comando
+            _notas_sin_ia[str(chat_id)] = (texto, dictado)
+            botones: Botones = [[("🔁 Reintentar", "nota:reintentar")]]
+            if acciones:
+                botones.append([("📏 Anotar en modo simple", "nota:simple")])
+            botones.append([("❌ Descartar", "nota:descartar")])
+            return (oido + "⚠️ Gemini (la IA de Google) está saturado y no contestó, así que no toqué tu agenda.\n"
+                    "Reintentá en un rato, o anotalo en modo simple (sólo crea eventos nuevos, no corrige)."), botones
+        if modo_simple:
+            oido += "📏 Modo simple: revisá que esté bien.\n\n"
+        if not acciones:
+            if not preguntar:
+                return None
+            _notas_sin_fecha[str(chat_id)] = pendiente if pendiente is not None else texto
+            _esperando[str(chat_id)] = ("nota_fecha",)
+            return (
+                oido + "No encontré ninguna fecha ni nada para corregir. ¿Para cuándo lo anoto?\n"
+                "Tocá un botón o escribime la fecha (ej.: «el viernes a las 10»).",
+                [[("📅 Hoy", "nota:hoy"), ("📅 Mañana", "nota:manana")], [("❌ No anotar", "nota:descartar")]],
+            )
+        hoy = _ahora_argentina().date()
+        origen = f"{'Dictado' if dictado else 'Anotado'} por Telegram: {texto}"
+        creados, cambiados, borrados, revertir = [], [], [], []
+        for a in acciones:
+            if a.tipo == "crear":
+                e = models.Evento(titulo=a.titulo, descripcion=(((a.detalle + "\n\n") if a.detalle else "") + origen)[:2000],
+                                  fecha=a.fecha, hora_inicio=a.hora, personal=True, creado_por_id=usuario.id)
+                db.add(e)
+                creados.append(e)
+                continue
+            e = db.get(models.Evento, a.id)
+            # interpretar() ya filtra ids, pero se vuelve a chequear que sea un evento personal propio.
+            if e is None or not e.personal or e.creado_por_id != usuario.id:
+                continue
+            antes = _campos(e)
+            if a.tipo == "borrar":
+                revertir.append({"op": "recrear", **antes})
+                borrados.append(antes)
+                db.delete(e)
+            else:
+                revertir.append({"op": "restaurar", "id": e.id, **antes})
+                e.titulo, e.fecha, e.hora_inicio = a.titulo, a.fecha, a.hora
+                nota = ((a.detalle + "\n\n") if a.detalle else "") + f"Corregido por Telegram: {texto}"
+                e.descripcion = (nota + ("\n\n" + antes["descripcion"] if antes["descripcion"] else ""))[:2000]
+                cambiados.append((antes, e))
+        db.commit()
+
+        def linea(fecha, hora, titulo):
+            return f"{notas_voz.describir_fecha(fecha, hoy)} · {_horario(hora)} — {titulo}"
+
+        lineas = [oido.rstrip()] if oido else []
+        botones: Botones = []
+        if creados:
+            lineas.append("✅ Anotado:" if len(creados) == 1 else f"✅ Anoté {len(creados)} fechas:")
+            for e in creados:
+                lineas.append("• " + linea(e.fecha, e.hora_inicio, e.titulo))
+                botones.append([(f"🗑️ Borrar «{_corto(e.titulo, 30)}»", f"nota:borrar:{e.id}")])
+        if cambiados:
+            lineas.append("✏️ Corregí:")
+            for antes, e in cambiados:
+                lineas.append(f"• Antes: {linea(antes['fecha'], antes['hora_inicio'], antes['titulo'])}\n"
+                              f"  Ahora: {linea(e.fecha, e.hora_inicio, e.titulo)}")
+        if borrados:
+            lineas.append("🗑️ Borré:")
+            for antes in borrados:
+                lineas.append("• " + linea(antes["fecha"], antes["hora_inicio"], antes["titulo"]))
+        if not (creados or cambiados or borrados):
+            return oido + "No encontré en tu agenda lo que querés corregir. Mirá /agenda.", [[("📅 Ver mi agenda", "cmd:agenda")]]
+        if revertir:
+            revertir += [{"op": "borrar", "id": e.id} for e in creados]
+            clave = max(_deshacer, default=0) + 1
+            _deshacer[clave] = revertir
+            for viejo in sorted(_deshacer)[:-MAX_DESHACER]:
+                _deshacer.pop(viejo, None)
+            botones.append([("↩️ Deshacer estos cambios", f"nota:deshacer:{clave}")])
+        botones.append([("📅 Ver mi agenda", "cmd:agenda")])
+        return "\n".join(lineas), botones
+    except Exception:
+        db.rollback()
+        logger.exception("Telegram: no se pudo guardar una nota")
+        return "No pude guardar los cambios en la agenda. Revisá los logs del servidor.", None
+    finally:
+        db.close()
+
+
+def _deshacer_cambios(clave: str) -> Respuesta:
+    pasos = _deshacer.pop(int(clave), None) if clave.isdigit() else None
+    if pasos is None:
+        return "Ya no puedo deshacer eso (se deshizo antes o se reinició el bot).", [[("📅 Ver mi agenda", "cmd:agenda")]]
+    db = SessionLocal()
+    try:
+        usuario = _usuario_del_bot(db)
+        for p in pasos:
+            datos = {k: v for k, v in p.items() if k not in ("op", "id")}
+            if p["op"] == "recrear":
+                db.add(models.Evento(**datos, personal=True, creado_por_id=usuario.id))
+                continue
+            e = db.get(models.Evento, p["id"])
+            if e is None or not e.personal or e.creado_por_id != usuario.id:
+                continue
+            if p["op"] == "borrar":
+                db.delete(e)
+            else:
+                for k, v in datos.items():
+                    setattr(e, k, v)
+        db.commit()
+        return "↩️ Listo, dejé la agenda como estaba.", [[("📅 Ver mi agenda", "cmd:agenda")]]
+    finally:
+        db.close()
+
+
+def _nota_con_fecha(respuesta: str, chat_id) -> Respuesta:
+    """El dueño contestó con la fecha de una nota que no la traía."""
+    pendiente = _notas_sin_fecha.pop(str(chat_id), None)
+    if pendiente is None:
+        return _ejecutar(_normalizar_comando(respuesta), chat_id)
+    texto, botones = _guardar_notas(f"{respuesta.strip()}: {pendiente}", chat_id, dictado=False, pendiente=pendiente)
+    if str(chat_id) in _notas_sin_fecha:  # tampoco encontró fecha: sigue esperando
+        return "No entendí esa fecha. Probá con «mañana», «el viernes a las 10» o «el 20/11».", botones
+    return texto, botones
+
+
+def _boton_nota(accion: str, chat_id) -> Optional[Respuesta]:
+    if accion in ("hoy", "manana"):
+        pendiente = _notas_sin_fecha.pop(str(chat_id), None)
+        if pendiente is None:
+            return "Esa nota ya no está pendiente.", None
+        return _guardar_notas(f"{'hoy' if accion == 'hoy' else 'mañana'}: {pendiente}", chat_id, dictado=False,
+                              pendiente=pendiente)
+    if accion in ("reintentar", "simple"):
+        guardado = _notas_sin_ia.pop(str(chat_id), None)
+        if guardado is None:
+            return "Ese mensaje ya no está pendiente.", None
+        texto, dictado = guardado
+        return _guardar_notas(texto, chat_id, dictado=dictado, modo_simple=accion == "simple")
+    if accion == "descartar":
+        _notas_sin_fecha.pop(str(chat_id), None)
+        _notas_sin_ia.pop(str(chat_id), None)
+        return "Listo, no la anoté.", None
+    if accion.startswith("borrar:"):
+        return _borrar_nota(accion.split(":", 1)[1])
+    if accion.startswith("deshacer:"):
+        return _deshacer_cambios(accion.split(":", 1)[1])
+    return None
+
+
+def _borrar_nota(evento_id: str) -> Respuesta:
+    if not evento_id.isdigit():
+        return "No encontré esa nota.", None
+    db = SessionLocal()
+    try:
+        usuario = _usuario_del_bot(db)
+        e = db.get(models.Evento, int(evento_id))
+        # Sólo eventos personales de la cuenta del bot: nunca uno institucional ni de otro usuario.
+        if e is None or usuario is None or not e.personal or e.creado_por_id != usuario.id:
+            return "No encontré esa nota (¿ya la borraste?).", [[("📅 Ver mi agenda", "cmd:agenda")]]
+        titulo = e.titulo
+        db.delete(e)
+        db.commit()
+        return f"🗑️ Borré «{titulo}».", [[("📅 Ver mi agenda", "cmd:agenda")]]
+    finally:
+        db.close()
+
+
+def _agenda_proxima(incluir_institucionales: bool = False) -> Respuesta:
+    """Las próximas fechas, ordenadas por día y hora, agrupadas por día."""
+    db = SessionLocal()
+    try:
+        usuario = _usuario_del_bot(db)
+        if usuario is None and not incluir_institucionales:
+            return "No sé de qué cuenta hablás: falta TELEGRAM_USUARIO_EMAIL en el .env del bot.", None
+        hoy = _ahora_argentina().date()
+        hasta = hoy + timedelta(days=DIAS_AGENDA)
+        propios = models.Evento.personal == True  # noqa: E712
+        if usuario is not None:
+            propios = propios & (models.Evento.creado_por_id == usuario.id)
+        cond = (propios | (models.Evento.personal == False)) if incluir_institucionales else propios  # noqa: E712
+        if usuario is None:
+            cond = models.Evento.personal == False  # noqa: E712
+        eventos = (db.query(models.Evento)
+                   .filter(models.Evento.fecha >= hoy, models.Evento.fecha <= hasta).filter(cond).all())
+        eventos.sort(key=lambda e: (e.fecha, e.hora_inicio is not None, e.hora_inicio))
+        titulo = "📅 Tu agenda" + (" + calendario UTN" if incluir_institucionales else "")
+        lineas = [titulo, f"Próximos {DIAS_AGENDA} días", "────────────────────────"]
+        if not eventos:
+            lineas.append("No tenés nada anotado. Mandame una nota de voz con una fecha y la agrego.")
+        dia_actual = None
+        for e in eventos[:MAX_AGENDA]:
+            if e.fecha != dia_actual:
+                dia_actual = e.fecha
+                lineas.append(f"\n{notas_voz.describir_fecha(e.fecha, hoy)}")
+            marca = "" if e.personal else " 🏫"
+            lineas.append(f"  • {_horario(e.hora_inicio)} — {e.titulo}{marca}")
+        if len(eventos) > MAX_AGENDA:
+            lineas.append(f"\n…y {len(eventos) - MAX_AGENDA} más.")
+        otro = ("👤 Sólo mis fechas", "cmd:agenda") if incluir_institucionales else ("🏫 Sumar calendario UTN", "cmd:agendatodo")
+        return "\n".join(lineas), [[otro], [("🔄 Actualizar", "cmd:agendatodo" if incluir_institucionales else "cmd:agenda")]]
+    finally:
+        db.close()
+
+
+def _procesar_voz(chat_id, file_id: str) -> None:
+    """Corre en un hilo aparte: transcribir puede tardar y no debe frenar al bot."""
+    try:
+        audio = telegram_api.descargar_archivo(file_id)
+        texto = notas_voz.transcribir(audio)
+        if not texto:
+            _enviar(chat_id, ("No escuché nada en el audio. ¿Probás de nuevo?", None))
+            return
+        _enviar(chat_id, _guardar_notas(texto, chat_id))
+    except notas_voz.TranscriptorCaido:
+        _enviar(chat_id, ("⚠️ El transcriptor no responde. Revisá transcriptor-control.service en el servidor.", None))
+    except Exception:
+        logger.exception("Telegram: falló una nota de voz")
+        _enviar(chat_id, ("No pude procesar la nota de voz. Revisá los logs del servidor.", None))
+
+
+def _recibir_voz(mensaje: dict, chat_id) -> None:
+    audio = mensaje.get("voice") or mensaje.get("audio") or mensaje.get("video_note") or {}
+    if not audio.get("file_id"):
+        return
+    if (audio.get("duration") or 0) > DURACION_MAXIMA_VOZ:
+        _enviar(chat_id, ("Ese audio es muy largo: mandame notas de hasta 10 minutos.", None))
+        return
+    _esperando.pop(str(chat_id), None)
+    telegram_api.enviar_mensaje("🎙️ Escuchando tu nota de voz…", chat_id=chat_id)
+    threading.Thread(target=_procesar_voz, args=(chat_id, audio["file_id"]), daemon=True, name="telegram-voz").start()
+
+
 def _menu_servicios() -> Respuesta:
     texto = (
         "🎛️ Centro de Control — Homelab\n"
@@ -1085,13 +1457,29 @@ def _menu_servicios() -> Respuesta:
         "Elegí una sección para gestionar:"
     )
     return texto, [
+        [("📅 Mi agenda (notas de voz)", "cmd:agenda")],
         [("📚 Qué Puedo Cursar", "cmd:qpc")],
         [("⛏️ Servidor de Minecraft", "cmd:mc")],
         [("💳 POS Takana", "cmd:pos")],
         [("🎮 Streaming TV Box", "cmd:streaming")],
         [("🎓 Campus UTN FRM", "cmd:campus")],
         [("🤖 Tablero de Agentes (agy)", "cmd:agentes")],
+        [("🚀 Agente agy #2 (Docker)", "cmd:agy2")],
+        [("🖥️ Panel del Homelab", "cmd:panel")],
     ]
+
+
+def _menu_panel() -> Respuesta:
+    texto = (
+        "🖥️ Panel del Homelab\n"
+        "────────────────────────\n"
+        "Terminal, archivos, servicios y Docker desde el navegador.\n\n"
+        "🏠 En casa (Wi-Fi):\n"
+        "http://192.168.1.44:4382\n\n"
+        "🔒 Sin login: solo funciona dentro de la red de casa. "
+        "Tip: en el navegador, Agregar a pantalla de inicio lo instala como app."
+    )
+    return texto, [[("⬅️ Volver a servicios", "cmd:servicios")]]
 
 
 def _menu_qpc() -> Respuesta:
@@ -1172,9 +1560,24 @@ def responder_completo(texto: str, chat_id) -> Optional[Respuesta]:
             return _agentes_nueva(texto, chat_id)
         if esperando[0] == "agy_mas":
             return _agentes_mas(esperando[1], texto)
+        if esperando[0] == "nota_fecha":
+            return _nota_con_fecha(texto, chat_id)
     if _normalizar_comando(texto) == "tarea":
         partes = texto.strip().split(None, 1)
         return _agentes_nueva(partes[1] if len(partes) > 1 else "", chat_id)
+    if _normalizar_comando(texto) == "anotar":
+        partes = texto.strip().split(None, 1)
+        if len(partes) < 2:
+            return "Escribí qué anoto, por ejemplo:\n/anotar el viernes a las 10 dentista", None
+        return _guardar_notas(partes[1], chat_id, dictado=False)
+    # Un texto suelto (no comando) se trata como una nota de voz: puede anotar,
+    # corregir o borrar. Sin Gemini, sólo si trae una fecha. Si no hay nada que
+    # hacer, sigue como un comando cualquiera ("No entendí...").
+    if not texto.strip().startswith("/"):
+        if config.GEMINI_API_KEY or notas_voz.extraer_notas(texto, _ahora_argentina()):
+            r = _guardar_notas(texto, chat_id, dictado=False, preguntar=False)
+            if r:
+                return r
     return _ejecutar(_normalizar_comando(texto), chat_id)
 
 
@@ -1200,6 +1603,10 @@ def responder_boton(dato: str, chat_id) -> Optional[Respuesta]:
         return _boton_campus(resto, chat_id)
     if tipo == "agentes":
         return _boton_agentes(resto, chat_id)
+    if tipo == "agy2":
+        return _boton_agy2(resto, chat_id)
+    if tipo == "nota":
+        return _boton_nota(resto, chat_id)
     return None
 
 
@@ -1213,9 +1620,12 @@ def _ejecutar(comando: str, chat_id) -> Respuesta:
         return "Listo, cancelado.", None
     menus = {"servicios": _menu_servicios, "qpc": _menu_qpc, "mc": _menu_mc, "pos": _menu_pos,
              "posusuarios": _pos_usuarios, "posbusqueda": _pos_busqueda, "streaming": _menu_streaming,
-             "campus": _menu_campus, "agentes": _menu_agentes}
+             "campus": _menu_campus, "agentes": _menu_agentes, "agy2": _menu_agy2,
+             "panel": _menu_panel}
     if comando in menus:
         return menus[comando]()
+    if comando in ("agenda", "fechas", "agendatodo"):
+        return _agenda_proxima(incluir_institucionales=comando == "agendatodo")
     if comando in ("vencimientos", "campusvencimientos"):
         return _boton_campus("vencimientos", chat_id)
     if comando in ("materias", "campusmaterias"):
@@ -1277,9 +1687,12 @@ def _procesar_update(update: dict) -> None:
     mensaje = update.get("message") or {}
     texto = mensaje.get("text")
     chat = mensaje.get("chat") or {}
-    if not texto or "id" not in chat:
+    if "id" not in chat or time.time() - mensaje.get("date", 0) > EDAD_MAXIMA_MENSAJE:
         return
-    if time.time() - mensaje.get("date", 0) > EDAD_MAXIMA_MENSAJE:
+    if not texto:
+        if _es_del_dueno(chat["id"]) and any(k in mensaje for k in ("voice", "audio", "video_note")):
+            print(f"[BOT_AUDIT] Nota de voz recibida id={mensaje.get('message_id')}", flush=True)
+            _recibir_voz(mensaje, chat["id"])
         return
     # Una contraseña escrita se borra del chat antes de contestar.
     borrar = _es_del_dueno(chat["id"]) and _espera_contrasena(chat["id"], texto)

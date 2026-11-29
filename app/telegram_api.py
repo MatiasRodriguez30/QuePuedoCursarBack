@@ -96,6 +96,30 @@ def responder_boton(callback_id: str) -> None:
         logger.warning("Telegram: no se pudo responder el botón (%s)", e.__class__.__name__)
 
 
+ARCHIVO = "https://api.telegram.org/file/bot{token}/{ruta}"
+MAX_ARCHIVO = 20 * 1024 * 1024  # la API de bots no deja bajar archivos más grandes
+
+
+def descargar_archivo(file_id: str, timeout: float = 60) -> bytes:
+    """Baja un archivo que mandaron al bot (una nota de voz, por ejemplo).
+    Levanta excepción si no se puede: quien llama decide qué contestar. Los
+    errores no incluyen la URL (lleva el token)."""
+    r = _pedir("getFile", {"file_id": file_id}, timeout=15)
+    ruta = (r.get("result") or {}).get("file_path")
+    if not r.get("ok") or not ruta:
+        raise RuntimeError("Telegram no devolvió la ruta del archivo")
+    url = ARCHIVO.format(token=config.TELEGRAM_BOT_TOKEN, ruta=ruta)
+    req = urllib.request.Request(url, headers={"User-Agent": "QuePuedoCursar/1.0 (+https://takana.online)"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            datos = resp.read(MAX_ARCHIVO + 1)
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"no se pudo bajar el archivo ({e.__class__.__name__})") from None
+    if len(datos) > MAX_ARCHIVO:
+        raise RuntimeError("archivo demasiado grande")
+    return datos
+
+
 def obtener_updates(offset: Optional[int], timeout: int = 30) -> List[dict]:
     """getUpdates con long polling. `offset` = id del último update + 1."""
     datos = {"timeout": timeout, "allowed_updates": ["message", "callback_query"]}
