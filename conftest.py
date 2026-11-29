@@ -110,3 +110,10 @@ def user_client(db_session):
     client = TestClient(app, raise_server_exceptions=True)
     client.headers.update({"Authorization": f"Bearer {sesion.token}"})
     return client, sesion.token, usuario.id
+
+
+@pytest.fixture(autouse=True)
+def sin_gemini(monkeypatch):
+    """El .env real puede traer GEMINI_API_KEY: ningún test le habla a Google."""
+    from app import config
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "")

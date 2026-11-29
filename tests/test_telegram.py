@@ -357,9 +357,12 @@ def _datos(botones):
     return [d for fila in botones for _, d in fila]
 
 
-def test_servicios_ofrece_los_tres_servicios_con_botones(configurado, bot_db):
+SERVICIOS = ["cmd:agenda", "cmd:qpc", "cmd:mc", "cmd:pos", "cmd:streaming", "cmd:campus", "cmd:agentes", "cmd:agy2", "cmd:panel", "cmd:arqui"]
+
+
+def test_servicios_ofrece_cada_servicio_con_botones(configurado, bot_db):
     texto, botones = telegram_bot.responder_completo("/servicios", CHAT)
-    assert _datos(botones) == ["cmd:qpc", "cmd:mc", "cmd:pos"]
+    assert _datos(botones) == SERVICIOS
 
 
 def test_cada_servicio_tiene_sus_comandos(configurado, bot_db, monkeypatch):
@@ -401,7 +404,69 @@ def test_toque_de_boton_se_contesta_y_responde_con_botones(configurado, bot_db, 
     telegram_bot._procesar_update({"update_id": 1, "callback_query": {
         "id": "cb1", "data": "cmd:servicios", "message": {"chat": {"id": 555}}}})
     assert contestados == ["cb1"]
-    assert enviados[0][0] == 555 and _datos(enviados[0][1]) == ["cmd:qpc", "cmd:mc", "cmd:pos"]
+    assert enviados[0][0] == 555 and _datos(enviados[0][1]) == SERVICIOS
+
+
+# ─── Tablero de agentes (agy) ─────────────────────────────────────────────────
+
+@pytest.fixture
+def agentes(configurado, bot_db, monkeypatch):
+    """agy-kanban-control falso: registra los pedidos y simula el servicio prendido o apagado."""
+    pedidos = []
+    estado = {"estado": "active"}
+    tareas = {"corriendo": 0, "en_cola": 0, "para_revisar": 2}
+
+    def falso(metodo, ruta, cuerpo=None, timeout=35):
+        pedidos.append((metodo, ruta, cuerpo))
+        if ruta == "/stop" and tareas["corriendo"] and not (cuerpo or {}).get("force"):
+            return {"ok": False, "estado": estado["estado"], "tareas": dict(tareas), "error": "Hay agentes trabajando"}
+        if ruta == "/start":
+            estado["estado"] = "active"
+        if ruta == "/stop":
+            estado["estado"] = "inactive"
+        return {"ok": True, "estado": estado["estado"], "tareas": dict(tareas),
+                "links": {"casa": "http://192.168.1.44:4380", "tailscale": "http://100.107.211.46:4380"}}
+
+    monkeypatch.setattr(telegram_bot, "_llamar_agentes", falso)
+    return pedidos, estado, tareas
+
+
+def test_agentes_prendido_muestra_los_links_y_ofrece_apagar(agentes):
+    texto, botones = telegram_bot.responder_completo("/agentes", CHAT)
+    assert "http://192.168.1.44:4380" in texto and "http://100.107.211.46:4380" in texto
+    assert "agentes:stop" in _datos(botones) and "agentes:start" not in _datos(botones)
+
+
+def test_agentes_apagado_ofrece_prender_y_prende(agentes):
+    pedidos, estado, _ = agentes
+    estado["estado"] = "inactive"
+    texto, botones = telegram_bot.responder_boton("cmd:agentes", CHAT)
+    assert "Apagado" in texto and "agentes:start" in _datos(botones)
+    assert "http://" not in texto  # apagado no tiene sentido dar el link
+    texto, _ = telegram_bot.responder_boton("agentes:start", CHAT)
+    assert ("POST", "/start", None) in pedidos and "prendido" in texto
+
+
+def test_agentes_no_apaga_con_agentes_trabajando_sin_confirmar(agentes):
+    pedidos, estado, tareas = agentes
+    tareas["corriendo"] = 2
+    texto, botones = telegram_bot.responder_boton("agentes:stop", CHAT)
+    assert "2 agente(s) trabajando" in texto and "agentes:stop!" in _datos(botones)
+    assert estado["estado"] == "active"
+    telegram_bot.responder_boton("agentes:stop!", CHAT)
+    assert ("POST", "/stop", {"force": True}) in pedidos and estado["estado"] == "inactive"
+
+
+def test_agentes_sin_controlador_lo_explica(configurado, bot_db, monkeypatch):
+    monkeypatch.setattr(telegram_bot, "_llamar_agentes", lambda *a, **k: None)
+    assert "agy-kanban-control" in telegram_bot.responder_completo("/agentes", CHAT)[0]
+
+
+def test_agentes_de_un_chat_ajeno_se_ignoran(agentes):
+    pedidos, _, _ = agentes
+    assert telegram_bot.responder_boton("agentes:stop!", "999") is None
+    assert telegram_bot.responder_completo("/agentes", "999") is None
+    assert pedidos == []
 
 
 # ─── POS Takana: el alta de usuarios es sólo por acá ──────────────────────────
@@ -584,3 +649,9 @@ def test_si_no_puede_borrar_la_contrasena_avisa(pos, monkeypatch):
     telegram_bot.responder_boton("pos:clave:juan", CHAT)
     telegram_bot._procesar_update({"update_id": 1, "message": {"message_id": 5, "text": "clave-nueva-99", "chat": {"id": 555}, "date": telegram_bot.time.time()}})
     assert "borralo vos" in enviados[-1]
+
+
+def test_practica_arquitectura_muestra_el_link(configurado, bot_db):
+    texto, botones = telegram_bot.responder_boton("cmd:arqui", CHAT)
+    assert "https://arqui.takana.online" in texto
+    assert _datos(botones) == ["cmd:servicios"]
