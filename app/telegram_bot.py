@@ -93,6 +93,7 @@ AYUDA = (
     "\n"
     "🌐 Portfolio (/portfolio)\n"
     "• /portfolio — Visitas a matidevs.site: por día, de dónde llegan y países\n"
+    "• /portfolioadmin — Enlace para entrar al admin de matidevs.site (informes, imágenes)\n"
     "\n"
     "💻 Homelab & Equipo\n"
     "• /pc — Batería, temperatura, RAM, discos y Wi-Fi\n"
@@ -1473,7 +1474,7 @@ def _menu_servicios() -> Respuesta:
         [("🚀 Agente agy #2 (Docker)", "cmd:agy2")],
         [("🖥️ Panel del Homelab", "cmd:panel")],
         [("📝 Práctica Arquitectura", "cmd:arqui")],
-        [("🌐 Portfolio (visitas)", "cmd:portfolio")],
+        [("🌐 Portfolio (visitas y admin)", "cmd:portfolio")],
     ]
 
 
@@ -1589,9 +1590,38 @@ def _menu_portfolio() -> Respuesta:
     finally:
         db.close()
     return texto, [
+        [("🔐 Entrar al admin", "cmd:portfolioadmin")],
         [("🔄 Actualizar", "cmd:portfolio")],
         [("⬅️ Volver a servicios", "cmd:servicios")],
     ]
+
+
+def _portfolio_admin() -> Respuesta:
+    """Pide a la API del portfolio un enlace de entrada al admin (un solo uso, 5 min)."""
+    volver = [("⬅️ Volver al portfolio", "cmd:portfolio")]
+    if not config.PORTFOLIO_CLAVE_INTERNA:
+        return ("Falta PORTFOLIO_CLAVE_INTERNA en el .env del servidor: sin ella no puedo "
+                "pedir enlaces al admin del portfolio.", [volver])
+    try:
+        req = urllib.request.Request(
+            config.PORTFOLIO_API_URL.rstrip("/") + "/api/interno/enlace", data=b"", method="POST",
+            headers={"X-Clave-Interna": config.PORTFOLIO_CLAVE_INTERNA, "User-Agent": "TelegramBot/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=8) as r:
+            datos = json.loads(r.read().decode("utf-8"))
+        url, minutos = datos["url"], int(datos.get("vence_minutos", 5))
+    except Exception as e:
+        logger.warning("Telegram: no se pudo pedir el enlace del portfolio (%s)", e.__class__.__name__)
+        return ("No pude generar el enlace: la API del portfolio no respondió. "
+                "Revisá el contenedor portfolio-api-1 en el servidor.", [volver])
+    texto = (
+        "🔐 Admin del portfolio\n"
+        "────────────────────────\n"
+        "Tocá el botón para entrar a www.matidevs.site/admin sin código.\n\n"
+        f"⏱️ Vence en {minutos} min y sirve una sola vez. No lo reenvíes: "
+        "quien lo abra entra como vos."
+    )
+    return texto, [[("🔐 Abrir el admin", "url:" + url)], [("🔄 Otro enlace", "cmd:portfolioadmin")], volver]
 
 
 def _menu_panel() -> Respuesta:
@@ -1747,7 +1777,7 @@ def _ejecutar(comando: str, chat_id) -> Respuesta:
              "posusuarios": _pos_usuarios, "posbusqueda": _pos_busqueda, "streaming": _menu_streaming,
              "campus": _menu_campus, "agentes": _menu_agentes, "agy2": _menu_agy2,
              "panel": _menu_panel, "arqui": _menu_arqui,
-             "portfolio": _menu_portfolio}
+             "portfolio": _menu_portfolio, "portfolioadmin": _portfolio_admin}
     if comando in menus:
         return menus[comando]()
     if comando in ("agenda", "fechas", "agendatodo"):

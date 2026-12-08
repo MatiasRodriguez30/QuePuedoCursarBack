@@ -397,6 +397,24 @@ def test_enviar_mensaje_con_botones_arma_el_teclado(configurado, monkeypatch):
         {"text": "A", "callback_data": "a"}, {"text": "B", "callback_data": "b"}]]}
 
 
+def test_enviar_mensaje_con_boton_url_arma_enlace(configurado, monkeypatch):
+    vistos = {}
+
+    def falso(req, timeout):
+        vistos["datos"] = json.loads(req.data.decode("utf-8"))
+        return _RespuestaFalsa({"ok": True})
+
+    monkeypatch.setattr(telegram_api.urllib.request, "urlopen", falso)
+    assert telegram_api.enviar_mensaje(
+        "entrá",
+        botones=[[("Abrir", "url:https://www.matidevs.site/admin#enlace=abc"), ("Volver", "cmd:portfolio")]],
+    ) is True
+    assert vistos["datos"]["reply_markup"] == {"inline_keyboard": [[
+        {"text": "Abrir", "url": "https://www.matidevs.site/admin#enlace=abc"},
+        {"text": "Volver", "callback_data": "cmd:portfolio"},
+    ]]}
+
+
 def test_toque_de_boton_se_contesta_y_responde_con_botones(configurado, bot_db, monkeypatch):
     enviados, contestados = [], []
     monkeypatch.setattr(telegram_api, "enviar_mensaje", lambda texto, chat_id=None, botones=None: enviados.append((chat_id, botones)) or True)
