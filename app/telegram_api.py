@@ -51,20 +51,27 @@ def _pedir(metodo: str, datos: dict, timeout: float) -> dict:
         raise
 
 
+def _boton(texto: str, dato: str) -> dict:
+    if dato.startswith("url:"):
+        return {"text": texto, "url": dato[4:]}
+    return {"text": texto, "callback_data": dato}
+
+
 def enviar_mensaje(texto: str, chat_id: Optional[str] = None, botones: Optional[List[List[Tuple[str, str]]]] = None) -> bool:
     """Manda un mensaje de texto plano. Devuelve True si Telegram lo aceptó.
     Nunca levanta excepciones: un aviso que falla no debe romper a quien lo
     llama (el deploy, el recordatorio de las 21:00, etc.).
 
     `botones`: filas de (texto, dato) que se muestran como botones debajo del
-    mensaje; al tocar uno llega un callback_query con ese dato (máx. 64 bytes)."""
+    mensaje; al tocar uno llega un callback_query con ese dato (máx. 64 bytes).
+    Si el dato empieza con "url:", el botón abre ese enlace en vez de volver al bot."""
     destino = chat_id or config.TELEGRAM_CHAT_ID
     if not config.TELEGRAM_BOT_TOKEN or not destino:
         return False
     datos = {"chat_id": destino, "text": texto[:LIMITE_MENSAJE]}
     if botones:
         datos["reply_markup"] = {"inline_keyboard": [
-            [{"text": t, "callback_data": d} for t, d in fila] for fila in botones
+            [_boton(t, d) for t, d in fila] for fila in botones
         ]}
     try:
         r = _pedir("sendMessage", datos, timeout=10)

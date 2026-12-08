@@ -73,7 +73,7 @@ def bot(db_session, monkeypatch):
 def test_portfolio_en_telegram_sin_visitas(bot):
     texto, botones = telegram_bot.responder_completo("/portfolio", CHAT)
     assert "Todavía no entró nadie" in texto
-    assert [d for fila in botones for _, d in fila] == ["cmd:portfolio", "cmd:servicios"]
+    assert [d for fila in botones for _, d in fila] == ["cmd:portfolioadmin", "cmd:portfolio", "cmd:servicios"]
 
 
 def test_portfolio_en_telegram_muestra_estadisticas(bot, client):
@@ -93,3 +93,67 @@ def test_portfolio_solo_para_el_dueno(bot):
 def test_servicios_tiene_boton_de_portfolio(bot):
     _, botones = telegram_bot.responder_completo("/servicios", CHAT)
     assert "cmd:portfolio" in [d for fila in botones for _, d in fila]
+
+
+class _RespJson:
+    def __init__(self, datos):
+        self._raw = json.dumps(datos).encode("utf-8")
+
+    def read(self):
+        return self._raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_portfolio_admin_sin_clave_avisa_y_no_llama(bot, monkeypatch):
+    monkeypatch.setattr(config, "PORTFOLIO_CLAVE_INTERNA", "")
+    llamadas = []
+    monkeypatch.setattr(telegram_bot.urllib.request, "urlopen", lambda *a, **k: llamadas.append(a))
+    texto, botones = telegram_bot.responder_completo("/portfolioadmin", CHAT)
+    assert "PORTFOLIO_CLAVE_INTERNA" in texto
+    assert [d for fila in botones for _, d in fila] == ["cmd:portfolio"]
+    assert llamadas == []
+
+
+def test_portfolio_admin_pide_enlace_y_arma_boton_url(bot, monkeypatch):
+    monkeypatch.setattr(config, "PORTFOLIO_CLAVE_INTERNA", "clave-interna-test")
+    monkeypatch.setattr(config, "PORTFOLIO_API_URL", "http://127.0.0.1:8095")
+    capturado = {}
+
+    def falso_urlopen(req, timeout=None):
+        capturado.update(
+            url=req.full_url,
+            metodo=req.get_method(),
+            cabeceras={k.lower(): v for k, v in req.header_items()},
+        )
+        return _RespJson({"url": "https://www.matidevs.site/admin#enlace=tok123", "vence_minutos": 5})
+
+    monkeypatch.setattr(telegram_bot.urllib.request, "urlopen", falso_urlopen)
+    texto, botones = telegram_bot.responder_boton("cmd:portfolioadmin", CHAT)
+    assert capturado["url"] == "http://127.0.0.1:8095/api/interno/enlace"
+    assert capturado["metodo"] == "POST"
+    assert capturado["cabeceras"]["x-clave-interna"] == "clave-interna-test"
+    assert "5 min" in texto and "clave-interna-test" not in texto
+    assert [d for fila in botones for _, d in fila] == [
+        "url:https://www.matidevs.site/admin#enlace=tok123",
+        "cmd:portfolioadmin",
+        "cmd:portfolio",
+    ]
+    assert telegram_bot.responder_completo("/portfolioadmin", "999") is None
+
+
+def test_portfolio_admin_con_api_caida_responde_claro(bot, monkeypatch):
+    monkeypatch.setattr(config, "PORTFOLIO_CLAVE_INTERNA", "clave-interna-test")
+
+    def roto(*a, **k):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(telegram_bot.urllib.request, "urlopen", roto)
+    texto, botones = telegram_bot.responder_completo("/portfolioadmin", CHAT)
+    assert "No pude generar el enlace" in texto
+    assert "clave-interna-test" not in texto
+    assert [d for fila in botones for _, d in fila] == ["cmd:portfolio"]

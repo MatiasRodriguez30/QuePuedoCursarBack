@@ -57,6 +57,10 @@ POS_INTERNO_TOKEN = os.environ.get("POS_INTERNO_TOKEN", "")
 # Portfolio (matidevs.site): sal secreta para el hash de visitantes (ver app/portfolio.py);
 # sin ella se usa el token del bot.
 PORTFOLIO_SAL = os.environ.get("PORTFOLIO_SAL", "")
+# API del portfolio (mismo servidor, /srv/datos/portfolio): el bot le pide enlaces de
+# entrada de un solo uso al admin de www.matidevs.site con una clave compartida.
+PORTFOLIO_API_URL = os.environ.get("PORTFOLIO_API_URL", "http://127.0.0.1:8095")
+PORTFOLIO_CLAVE_INTERNA = os.environ.get("PORTFOLIO_CLAVE_INTERNA", "")
 # Tablero de agentes agy (corre en el mismo servidor, en /srv/datos/orquestador-agy): el bot lo prende, apaga y da su
 # link a través de agy-kanban-control, que escucha sólo en 127.0.0.1.
 AGENTES_CONTROL_URL = os.environ.get("AGENTES_CONTROL_URL", "http://127.0.0.1:47998")
