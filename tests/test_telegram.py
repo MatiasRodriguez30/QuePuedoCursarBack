@@ -593,7 +593,7 @@ def test_llamar_pos_manda_el_token_y_solo_a_una_direccion_local(monkeypatch):
     assert capturado["url"] == "http://127.0.0.1:8060/api/interno/usuarios"
     assert capturado["cabeceras"]["x-interno-token"] == "TOKEN-INTERNO-POS"
 
-    monkeypatch.setattr(config, "POS_API_URL", "https://posapi.takana.online")
+    monkeypatch.setattr(config, "POS_API_URL", "https://posapi.matidevs.site")
     with pytest.raises(ValueError):
         telegram_bot._llamar_pos("GET", "/api/interno/usuarios")
 
@@ -651,7 +651,34 @@ def test_si_no_puede_borrar_la_contrasena_avisa(pos, monkeypatch):
     assert "borralo vos" in enviados[-1]
 
 
-def test_practica_arquitectura_muestra_el_link(configurado, bot_db):
+def test_practica_arquitectura_muestra_el_link(configurado, bot_db, monkeypatch):
+    monkeypatch.setattr(telegram_bot, "_llamar_arqui_online", lambda: {"online": 0, "sesiones": []})
     texto, botones = telegram_bot.responder_boton("cmd:arqui", CHAT)
-    assert "https://arqui.takana.online" in texto
-    assert _datos(botones) == ["cmd:servicios"]
+    assert "https://arqui.matidevs.site" in texto
+    assert "0 (nadie conectado)" in texto
+    assert _datos(botones) == ["cmd:arqui", "cmd:servicios"]
+
+
+def test_practica_arquitectura_muestra_sesiones_y_ubicaciones(configurado, bot_db, monkeypatch):
+    monkeypatch.setattr(
+        telegram_bot,
+        "_llamar_arqui_online",
+        lambda: {
+            "online": 3,
+            "sesiones": [
+                {"ip": "45.175.162.48", "desde": 1},
+                {"ip": "45.175.162.48", "desde": 2},
+                {"ip": "201.254.62.57", "desde": 3},
+            ],
+        },
+    )
+    mapa = {
+        "45.175.162.48": "Mendoza (Redes del Oeste S.A.)",
+        "201.254.62.57": "Las Heras, Mendoza (Telefónica de Argentina)",
+    }
+    monkeypatch.setattr(telegram_bot, "_ubicacion_ip", lambda ip: mapa[ip])
+    texto, botones = telegram_bot.responder_boton("cmd:arqui", CHAT)
+    assert "3 sesiones" in texto
+    assert "Mendoza (Redes del Oeste S.A.) (×2)" in texto
+    assert "Las Heras, Mendoza (Telefónica de Argentina)" in texto
+    assert _datos(botones) == ["cmd:arqui", "cmd:servicios"]
