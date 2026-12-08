@@ -35,6 +35,10 @@ extra = os.getenv("EXTRA_CORS_ORIGINS", "")
 if extra:
     ALLOWED_ORIGINS += [o.strip() for o in extra.split(",") if o.strip()]
 
+# Documentación interactiva (/docs, /redoc, /openapi.json): apagada en producción
+# para no publicar el mapa completo de endpoints. DOCS_PUBLICAS=1 la prende (local/CI).
+DOCS_PUBLICAS = os.getenv("DOCS_PUBLICAS", "0") == "1"
+
 app = FastAPI(
     title="Qué puedo cursar",
     description=(
@@ -59,6 +63,9 @@ app = FastAPI(
         "| `carrera_creada` / `carrera_actualizada` / `carrera_eliminada` | Cambios en las carreras disponibles |\n"
     ),
     version="1.0.0",
+    docs_url="/docs" if DOCS_PUBLICAS else None,
+    redoc_url="/redoc" if DOCS_PUBLICAS else None,
+    openapi_url="/openapi.json" if DOCS_PUBLICAS else None,
 )
 
 # Registrar el limiter y el handler de 429 en la app
@@ -152,14 +159,13 @@ async def _avisar_presencia(usuario_id: int):
 def root():
     """El frontend (React) vive en un repo/deploy aparte (Vercel).
     Esta ruta sólo confirma que la API está viva."""
-    return {"status": "ok", "api": "Qué puedo cursar", "docs": "/docs"}
+    return {"status": "ok", "api": "Qué puedo cursar"}
 
 
 @app.get("/health", tags=["Root"])
 def health():
     return {
         "status": "ok",
-        "docs": "/docs",
         "websocket": "/ws",
         "clientes_ws_conectados": len(manager.active_connections),
     }
