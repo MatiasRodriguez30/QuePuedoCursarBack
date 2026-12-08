@@ -32,7 +32,8 @@ services:
     # La imagen corre con otro usuario y no podría leer las credenciales (permiso
     # 600 del usuario del servidor, uid 1000): se corre como ese mismo usuario.
     user: "1000:1000"
-    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    # Métricas solo en el propio servidor (por defecto quedaban abiertas a la red).
+    command: tunnel --no-autoupdate --metrics 127.0.0.1:20241 --config /etc/cloudflared/config.yml run
     volumes:
       - ./cloudflared:/etc/cloudflared:ro   # config.yml + <uuid>.json (no se versionan)
     depends_on:

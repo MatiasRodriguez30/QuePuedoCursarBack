@@ -176,7 +176,7 @@ def _proceso_vivo(archivo_pid: str) -> Optional[str]:
 def _probar_publico() -> str:
     """Pide el dominio público de la API: prueba de punta a punta (internet →
     Cloudflare → túnel → API), que es justo lo que ven los usuarios."""
-    return _probar_url(config.API_PUBLICA_URL.rstrip("/") + "/openapi.json")
+    return _probar_url(config.API_PUBLICA_URL.rstrip("/") + "/health")
 
 
 def _probar_url(url: str) -> str:

@@ -17,7 +17,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-- Docs interactivas: http://localhost:8000/docs
+- Docs interactivas: http://localhost:8000/docs (arrancá con `DOCS_PUBLICAS=1`; en producción están apagadas)
 - WebSocket: `ws://localhost:8000/ws`
 
 ### Cargar el plan de estudios de ejemplo
