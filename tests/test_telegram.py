@@ -357,7 +357,7 @@ def _datos(botones):
     return [d for fila in botones for _, d in fila]
 
 
-SERVICIOS = ["cmd:agenda", "cmd:qpc", "cmd:mc", "cmd:pos", "cmd:streaming", "cmd:campus", "cmd:agentes", "cmd:agy2", "cmd:panel", "cmd:arqui"]
+SERVICIOS = ["cmd:agenda", "cmd:qpc", "cmd:mc", "cmd:pos", "cmd:streaming", "cmd:campus", "cmd:agentes", "cmd:agy2", "cmd:panel", "cmd:arqui", "cmd:portfolio"]
 
 
 def test_servicios_ofrece_cada_servicio_con_botones(configurado, bot_db):

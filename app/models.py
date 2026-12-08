@@ -274,3 +274,20 @@ class Evento(Base):
     creado_en = Column(DateTime, default=datetime.utcnow)
 
     creado_por = relationship("Usuario")
+
+
+class PortfolioVisita(Base):
+    """Una visita al portfolio (matidevs.site). Sin IP ni cookies: `visitante`
+    es un hash de IP + navegador + día con sal secreta, así que sirve para
+    contar visitantes únicos de un día pero no para seguir a nadie entre días."""
+    __tablename__ = "portfolio_visitas"
+
+    id = Column(Integer, primary_key=True, index=True)
+    creado = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
+    dia = Column(Date, nullable=False, index=True)  # día en hora argentina
+    visitante = Column(String(32), nullable=False, index=True)
+    ruta = Column(String(120), nullable=False, default="/")
+    referente = Column(String(120), nullable=True)  # sólo el dominio, o None si entró directo
+    pais = Column(String(2), nullable=True)
+    dispositivo = Column(String(12), nullable=False, default="escritorio")
+

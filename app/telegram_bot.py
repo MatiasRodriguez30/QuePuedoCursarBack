@@ -32,7 +32,7 @@ from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy import func
 
-from app import config, models, notas_voz, sistema_info, telegram_api
+from app import config, models, notas_voz, portfolio, sistema_info, telegram_api
 from app.database import DB_PATH, SessionLocal
 from app.routers.consultas import _estados_map, _puede_cursar
 from app.scheduler import _ahora_argentina, _formatear_texto, _segundos_hasta_proximo_envio, eventos_visibles
@@ -90,6 +90,9 @@ AYUDA = (
     "\n"
     "📝 Práctica Arquitectura (/arqui)\n"
     "• /arqui — Link y sesiones conectadas con ubicación\n"
+    "\n"
+    "🌐 Portfolio (/portfolio)\n"
+    "• /portfolio — Visitas a matidevs.site: por día, de dónde llegan y países\n"
     "\n"
     "💻 Homelab & Equipo\n"
     "• /pc — Batería, temperatura, RAM, discos y Wi-Fi\n"
@@ -1470,6 +1473,7 @@ def _menu_servicios() -> Respuesta:
         [("🚀 Agente agy #2 (Docker)", "cmd:agy2")],
         [("🖥️ Panel del Homelab", "cmd:panel")],
         [("📝 Práctica Arquitectura", "cmd:arqui")],
+        [("🌐 Portfolio (visitas)", "cmd:portfolio")],
     ]
 
 
@@ -1571,6 +1575,21 @@ def _menu_arqui() -> Respuesta:
     )
     return texto, [
         [("🔄 Actualizar", "cmd:arqui")],
+        [("⬅️ Volver a servicios", "cmd:servicios")],
+    ]
+
+
+def _menu_portfolio() -> Respuesta:
+    db = SessionLocal()
+    try:
+        texto = portfolio.texto_estadisticas(db)
+    except Exception:
+        logger.exception("Telegram: no se pudieron leer las visitas del portfolio")
+        texto = "No pude leer las visitas del portfolio. Revisá los logs del servidor."
+    finally:
+        db.close()
+    return texto, [
+        [("🔄 Actualizar", "cmd:portfolio")],
         [("⬅️ Volver a servicios", "cmd:servicios")],
     ]
 
@@ -1727,7 +1746,8 @@ def _ejecutar(comando: str, chat_id) -> Respuesta:
     menus = {"servicios": _menu_servicios, "qpc": _menu_qpc, "mc": _menu_mc, "pos": _menu_pos,
              "posusuarios": _pos_usuarios, "posbusqueda": _pos_busqueda, "streaming": _menu_streaming,
              "campus": _menu_campus, "agentes": _menu_agentes, "agy2": _menu_agy2,
-             "panel": _menu_panel, "arqui": _menu_arqui}
+             "panel": _menu_panel, "arqui": _menu_arqui,
+             "portfolio": _menu_portfolio}
     if comando in menus:
         return menus[comando]()
     if comando in ("agenda", "fechas", "agendatodo"):
