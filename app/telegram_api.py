@@ -38,7 +38,7 @@ def _pedir(metodo: str, datos: dict, timeout: float) -> dict:
     url = API.format(token=config.TELEGRAM_BOT_TOKEN, metodo=metodo)
     req = urllib.request.Request(url, data=json.dumps(datos).encode("utf-8"), method="POST")
     req.add_header("Content-Type", "application/json")
-    req.add_header("User-Agent", "QuePuedoCursar/1.0 (+https://takana.online)")
+    req.add_header("User-Agent", "QuePuedoCursar/1.0 (+https://matidevs.site)")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
@@ -109,7 +109,7 @@ def descargar_archivo(file_id: str, timeout: float = 60) -> bytes:
     if not r.get("ok") or not ruta:
         raise RuntimeError("Telegram no devolvió la ruta del archivo")
     url = ARCHIVO.format(token=config.TELEGRAM_BOT_TOKEN, ruta=ruta)
-    req = urllib.request.Request(url, headers={"User-Agent": "QuePuedoCursar/1.0 (+https://takana.online)"})
+    req = urllib.request.Request(url, headers={"User-Agent": "QuePuedoCursar/1.0 (+https://matidevs.site)"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             datos = resp.read(MAX_ARCHIVO + 1)

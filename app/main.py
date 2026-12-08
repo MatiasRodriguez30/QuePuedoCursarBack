@@ -26,7 +26,7 @@ limiter = Limiter(key_func=get_remote_address)
 # Wildcard reemplazado por lista fija + extensión opcional via variable de entorno
 # EXTRA_CORS_ORIGINS (separada por comas) para deploys adicionales.
 ALLOWED_ORIGINS = [
-    "https://app.takana.online",
+    "https://app.matidevs.site",
     "http://localhost:5173",
     "http://localhost:4173",
     "http://127.0.0.1:5173",

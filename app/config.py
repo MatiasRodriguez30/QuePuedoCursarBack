@@ -26,8 +26,8 @@ def _cargar_env():
 _cargar_env()
 
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY")
-MAIL_FROM = os.environ.get("MAIL_FROM", "Qué Puedo Cursar <no-reply@takana.online>")
-FRONTEND_URL = os.environ.get("FRONTEND_URL", "https://app.takana.online")
+MAIL_FROM = os.environ.get("MAIL_FROM", "Qué Puedo Cursar <no-reply@matidevs.site>")
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "https://app.matidevs.site")
 
 # Bot de Telegram (ver app/telegram_api.py y app/telegram_bot.py). Sin token
 # o sin chat id, el bot simplemente no arranca y los avisos no se envían.
@@ -43,7 +43,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_MODELOS = [m.strip() for m in os.environ.get(
     "GEMINI_MODELOS", "gemini-3.5-flash,gemini-3.6-flash,gemini-3.7-flash,gemini-3-flash-preview,gemini-3.5-flash-lite,gemini-flash-lite-latest").split(",") if m.strip()]
 # Dominio público de la API: el bot lo consulta en /servicios (prueba de punta a punta).
-API_PUBLICA_URL = os.environ.get("API_PUBLICA_URL", "https://quepuedocursar.takana.online")
+API_PUBLICA_URL = os.environ.get("API_PUBLICA_URL", "https://quepuedocursar.matidevs.site")
 # Panel de administración del servidor de Minecraft (corre en el mismo servidor, SOLO en la red de casa / Tailscale): el bot da el
 # link (/panelservidormc) y le pide el código de acceso por Telegram (/token). El usuario es el del panel, no el de esta app.
 PANEL_MC_URL = os.environ.get("PANEL_MC_URL", "https://192.168.1.44:8443")
@@ -52,7 +52,7 @@ PANEL_MC_USUARIO = os.environ.get("PANEL_MC_USUARIO", "Leciloft")
 # POS Takana (corre en el mismo servidor): el bot es el ÚNICO lugar donde se dan de alta sus usuarios, por rutas
 # internas que sólo aceptan pedidos locales con POS_INTERNO_TOKEN (= el INTERNO_TOKEN del .env del POS).
 POS_API_URL = os.environ.get("POS_API_URL", "http://127.0.0.1:8060")
-POS_PUBLICA_URL = os.environ.get("POS_PUBLICA_URL", "https://posapi.takana.online")
+POS_PUBLICA_URL = os.environ.get("POS_PUBLICA_URL", "https://posapi.matidevs.site")
 POS_INTERNO_TOKEN = os.environ.get("POS_INTERNO_TOKEN", "")
 # Tablero de agentes agy (corre en el mismo servidor, en /srv/datos/orquestador-agy): el bot lo prende, apaga y da su
 # link a través de agy-kanban-control, que escucha sólo en 127.0.0.1.
