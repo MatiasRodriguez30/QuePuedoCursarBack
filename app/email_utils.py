@@ -34,7 +34,7 @@ def enviar_email(to: str, subject: str, html: str) -> bool:
     req.add_header("Content-Type", "application/json")
     # Cloudflare (delante de api.resend.com) bloquea el User-Agent default de
     # urllib ("Python-urllib/x.y") como si fuera un bot; con uno propio pasa.
-    req.add_header("User-Agent", "QuePuedoCursar/1.0 (+https://takana.online)")
+    req.add_header("User-Agent", "QuePuedoCursar/1.0 (+https://matidevs.site)")
 
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:

@@ -88,6 +88,9 @@ AYUDA = (
     "🚀 Agente agy #2 en Docker (/agy2)\n"
     "• /agy2 — Prender, apagar o ver estado del agente 2\n"
     "\n"
+    "📝 Práctica Arquitectura (/arqui)\n"
+    "• /arqui — Link y sesiones conectadas con ubicación\n"
+    "\n"
     "💻 Homelab & Equipo\n"
     "• /pc — Batería, temperatura, RAM, discos y Wi-Fi\n"
     "• /consumo — Consumo eléctrico actual\n"
@@ -390,7 +393,7 @@ def _pos_estado() -> str:
     lineas = [
         "💳 POS Takana — Estado",
         "────────────────────────",
-        "• Web: https://pos.takana.online",
+        "• Web: https://pos.matidevs.site",
         f"• API pública: {_probar_url(config.POS_PUBLICA_URL.rstrip('/') + '/openapi.json')}",
     ]
     usuarios, error = _pedir_pos("GET", "/api/interno/usuarios")
@@ -455,7 +458,7 @@ def _pos_recibir_contrasena(paso: Tuple[str, ...], contrasena: str, chat_id) -> 
     return _pos_nueva_clave(paso[1], contrasena), None
 
 
-AVISO_GUARDAR = "Para no olvidarla: al entrar en https://pos.takana.online aceptá cuando el navegador ofrezca guardarla."
+AVISO_GUARDAR = "Para no olvidarla: al entrar en https://pos.matidevs.site aceptá cuando el navegador ofrezca guardarla."
 
 
 def _pos_crear(nombre: str, rol: str, contrasena: Optional[str] = None) -> str:
@@ -471,7 +474,7 @@ def _pos_crear(nombre: str, rol: str, contrasena: Optional[str] = None) -> str:
                   "/posusuarios. Conviene borrar este mensaje después de anotarla.\n")
     else:
         texto += "Contraseña: la que escribiste.\n"
-    return texto + "\nEntrá en https://pos.takana.online o en la app. " + AVISO_GUARDAR
+    return texto + "\nEntrá en https://pos.matidevs.site o en la app. " + AVISO_GUARDAR
 
 
 def _pos_nueva_clave(nombre: str, contrasena: Optional[str] = None) -> str:
@@ -1470,16 +1473,106 @@ def _menu_servicios() -> Respuesta:
     ]
 
 
+ARQUI_ONLINE_URL = os.environ.get("ARQUI_ONLINE_URL", "http://127.0.0.1:8766/status")
+_ARQUI_GEO_CACHE: Dict[str, Tuple[float, str]] = {}
+_ARQUI_GEO_TTL = 21600.0  # 6 horas
+
+
+def _llamar_arqui_online(timeout: float = 2.0) -> Optional[dict]:
+    try:
+        req = urllib.request.Request(ARQUI_ONLINE_URL, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
+def _ubicacion_ip(ip: str) -> str:
+    ip = (ip or "").strip()
+    if not ip:
+        return "Ubicación desconocida"
+    try:
+        obj = ipaddress.ip_address(ip)
+        if obj.is_private or obj.is_loopback:
+            return "Red local"
+    except ValueError:
+        return "Ubicación desconocida"
+
+    ahora = time.time()
+    cached = _ARQUI_GEO_CACHE.get(ip)
+    if cached and (ahora - cached[0]) < _ARQUI_GEO_TTL:
+        return cached[1]
+
+    url = (
+        "http://ip-api.com/json/"
+        + urllib.parse.quote(ip, safe="")
+        + "?fields=status,city,regionName,country,isp"
+    )
+    try:
+        req = urllib.request.Request(url, method="GET")
+        with urllib.request.urlopen(req, timeout=2.5) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        if data.get("status") == "success":
+            city = (data.get("city") or "").strip()
+            region = (data.get("regionName") or "").strip()
+            country = (data.get("country") or "").strip()
+            isp = (data.get("isp") or "").strip()
+            partes = []
+            if city:
+                partes.append(city)
+            if region and region.lower() != city.lower():
+                partes.append(region)
+            if not partes and country:
+                partes.append(country)
+            elif country and country.lower() != "argentina":
+                partes.append(country)
+            loc = ", ".join(partes) if partes else "Ubicación desconocida"
+            if isp:
+                loc = f"{loc} ({isp})"
+            _ARQUI_GEO_CACHE[ip] = (ahora, loc)
+            return loc
+    except Exception:
+        pass
+    return "Ubicación desconocida"
+
+
+def _resumen_arqui_online() -> str:
+    info = _llamar_arqui_online()
+    if not isinstance(info, dict):
+        return "👥 Sesiones conectadas ahora: no disponible"
+    sesiones = info.get("sesiones")
+    if not isinstance(sesiones, list):
+        n = int(info.get("online") or 0)
+        return f"👥 Sesiones conectadas ahora: {n}"
+    n = len(sesiones)
+    if n == 0:
+        return "👥 Sesiones conectadas ahora: 0 (nadie conectado)"
+    etiqueta = "sesión" if n == 1 else "sesiones"
+    conteo: Dict[str, int] = {}
+    for s in sesiones:
+        loc = _ubicacion_ip(s.get("ip", "") if isinstance(s, dict) else "")
+        conteo[loc] = conteo.get(loc, 0) + 1
+    lineas = [f"👥 Sesiones conectadas ahora: {n} {etiqueta}"]
+    for loc, cnt in conteo.items():
+        sufijo = f" (×{cnt})" if cnt > 1 else ""
+        lineas.append(f"• {loc}{sufijo}")
+    return "\n".join(lineas)
+
+
 def _menu_arqui() -> Respuesta:
     texto = (
         "📝 Práctica de teoría — Arquitectura de Computadoras\n"
         "────────────────────────\n"
         "Santo Grial U4 (Blue), U5 (MEI) y U6 (8088), con opción múltiple.\n\n"
+        f"{_resumen_arqui_online()}\n\n"
         "Abrila desde el celular:\n"
-        "https://arqui.takana.online\n\n"
+        "https://arqui.matidevs.site\n\n"
         "Tip: en el navegador, Agregar a pantalla de inicio la deja como app."
     )
-    return texto, [[("⬅️ Volver a servicios", "cmd:servicios")]]
+    return texto, [
+        [("🔄 Actualizar", "cmd:arqui")],
+        [("⬅️ Volver a servicios", "cmd:servicios")],
+    ]
 
 
 def _menu_panel() -> Respuesta:
