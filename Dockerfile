@@ -22,7 +22,7 @@ ENV DB_PATH=/data/plan_estudios.db
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=4)"
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"
 
 # Mismas opciones que tablet_run.sh: con --proxy-headers el rate limiting de
 # /auth/* ve la IP real (X-Forwarded-For) y no la de cloudflared; se confía
