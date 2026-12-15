@@ -36,6 +36,7 @@ class Usuario(Base):
     perfil_publico_activo = Column(Boolean, nullable=False, default=False)
     perfil_publico_codigo = Column(String, unique=True, nullable=True, index=True)
     perfil_publico_carrera_id = Column(Integer, nullable=True)
+    perfil_publico_nombre = Column(String, nullable=True)
 
     estados = relationship("EstadoMateria", back_populates="usuario", cascade="all, delete-orphan")
     membresia = relationship("Membresia", back_populates="usuario", uselist=False, cascade="all, delete-orphan")

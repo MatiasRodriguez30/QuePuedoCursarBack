@@ -324,11 +324,13 @@ class PerfilPublicoConfigOut(BaseModel):
     codigo: Optional[str] = None
     carrera_id: Optional[int] = None
     apodo: str
+    nombre: Optional[str] = None
 
 
 class PerfilPublicoConfigUpdate(BaseModel):
     activo: Optional[bool] = None
     carrera_id: Optional[int] = None
+    nombre: Optional[str] = None
 
 
 class CarreraPublicaOut(BaseModel):
