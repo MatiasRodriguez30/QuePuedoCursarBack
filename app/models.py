@@ -32,6 +32,10 @@ class Usuario(Base):
     # `apodo` (abajo) siempre devuelve un valor: si la persona no eligió
     # uno, "Cobayo N", para no exponer nada del email.
     apodo_db = Column("apodo", String, nullable=True)
+    # Perfil público compartible mediante link corto (/p/<codigo>)
+    perfil_publico_activo = Column(Boolean, nullable=False, default=False)
+    perfil_publico_codigo = Column(String, unique=True, nullable=True, index=True)
+    perfil_publico_carrera_id = Column(Integer, nullable=True)
 
     estados = relationship("EstadoMateria", back_populates="usuario", cascade="all, delete-orphan")
     membresia = relationship("Membresia", back_populates="usuario", uselist=False, cascade="all, delete-orphan")

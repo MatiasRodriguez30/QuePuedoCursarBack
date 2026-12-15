@@ -1,6 +1,6 @@
 from __future__ import annotations
 from datetime import date, datetime, time
-from typing import Optional, List
+from typing import Dict, Optional, List
 from pydantic import BaseModel, constr
 from app.models import TipoPrerequisito, EstadoEnum, RolEnum, OrigenEvento
 
@@ -313,3 +313,71 @@ class EventoOut(BaseModel):
 
     class Config:
         orm_mode = True
+
+
+# ─────────────────────────────────────────────
+# Perfil Público Compartible
+# ─────────────────────────────────────────────
+
+class PerfilPublicoConfigOut(BaseModel):
+    activo: bool
+    codigo: Optional[str] = None
+    carrera_id: Optional[int] = None
+    apodo: str
+
+
+class PerfilPublicoConfigUpdate(BaseModel):
+    activo: Optional[bool] = None
+    carrera_id: Optional[int] = None
+
+
+class CarreraPublicaOut(BaseModel):
+    id: int
+    nombre: str
+    plan_nombre: Optional[str] = None
+    horas_excepcion_ultimo_anio: Optional[int] = None
+
+    class Config:
+        orm_mode = True
+
+
+class MateriaPublicaOut(BaseModel):
+    id: int
+    codigo: str
+    nombre: str
+    anio: Optional[int] = None
+    cuatrimestre: Optional[int] = None
+    horas_semanales: Optional[int] = None
+    es_basica_compartida: bool = False
+
+    class Config:
+        orm_mode = True
+
+
+class PrerequisitoPublicoOut(BaseModel):
+    id: int
+    materia_id: int
+    materia_requerida_id: int
+    tipo: TipoPrerequisito
+
+    class Config:
+        orm_mode = True
+
+
+class PerfilPublicoResumen(BaseModel):
+    total_obligatorias: int
+    aprobadas: int
+    regulares: int
+    cursando: int
+    aprobadas_electivas: int
+    porcentaje_aprobadas: float
+
+
+class PerfilPublicoOut(BaseModel):
+    apodo: str
+    carrera: CarreraPublicaOut
+    resumen: PerfilPublicoResumen
+    materias: List[MateriaPublicaOut]
+    prerequisitos: List[PrerequisitoPublicoOut]
+    estados: Dict[int, EstadoEnum]
+    actualizado_en: Optional[datetime] = None

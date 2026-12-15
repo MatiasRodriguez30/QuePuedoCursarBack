@@ -66,3 +66,22 @@ def aplicar_migraciones(engine) -> None:
     _agregar_columna_si_falta(
         engine, "eventos", "personal", "personal BOOLEAN NOT NULL DEFAULT 0", "preEventoPersonal"
     )
+    # Perfil público compartible mediante link corto (/p/<codigo>)
+    _agregar_columna_si_falta(
+        engine, "usuarios", "perfil_publico_activo", "perfil_publico_activo BOOLEAN NOT NULL DEFAULT 0", "prePerfilPublico"
+    )
+    _agregar_columna_si_falta(
+        engine, "usuarios", "perfil_publico_codigo", "perfil_publico_codigo VARCHAR", "prePerfilPublico"
+    )
+    _agregar_columna_si_falta(
+        engine, "usuarios", "perfil_publico_carrera_id", "perfil_publico_carrera_id INTEGER", "prePerfilPublico"
+    )
+    with engine.begin() as conn:
+        tablas = {fila[0] for fila in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'")).fetchall()}
+        if "usuarios" in tablas:
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ix_usuarios_perfil_publico_codigo "
+                    "ON usuarios(perfil_publico_codigo)"
+                )
+            )
