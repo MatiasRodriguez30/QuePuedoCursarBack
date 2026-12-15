@@ -66,6 +66,7 @@ def _config_out(usuario: models.Usuario) -> schemas.PerfilPublicoConfigOut:
         codigo=usuario.perfil_publico_codigo,
         carrera_id=usuario.perfil_publico_carrera_id,
         apodo=usuario.apodo,
+        nombre=usuario.perfil_publico_nombre,
     )
 
 
@@ -94,6 +95,12 @@ def actualizar_mi_perfil_publico(
         usuario.perfil_publico_activo = datos.activo
         if datos.activo and not usuario.perfil_publico_codigo:
             usuario.perfil_publico_codigo = _generar_codigo_unico(db)
+
+    if datos.nombre is not None:
+        limpio = datos.nombre.strip()
+        if len(limpio) > 40:
+            raise HTTPException(status_code=400, detail="El nombre público no puede superar 40 caracteres")
+        usuario.perfil_publico_nombre = limpio or None
 
     db.commit()
     db.refresh(usuario)
@@ -181,7 +188,7 @@ def ver_perfil_publico(
     porcentaje = round((aprobadas / total_obligatorias) * 100, 1) if total_obligatorias > 0 else 0.0
 
     return schemas.PerfilPublicoOut(
-        apodo=usuario.apodo,
+        apodo=usuario.perfil_publico_nombre or usuario.apodo,
         carrera=schemas.CarreraPublicaOut.from_orm(carrera),
         resumen=schemas.PerfilPublicoResumen(
             total_obligatorias=total_obligatorias,

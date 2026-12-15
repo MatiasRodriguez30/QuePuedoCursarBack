@@ -94,5 +94,28 @@ def test_perfil_publico_regenerar_codigo(user_client, client, db_session, carrer
     assert client.get(f"/p/{codigo_nuevo}").status_code == 200
 
 
+def test_perfil_publico_nombre_personalizado(user_client, client, db_session, carrera):
+    auth_client, _, _ = user_client
+    _poblar_materias(db_session, carrera)
+
+    r = auth_client.put(
+        "/perfil-publico/mio",
+        json={"activo": True, "carrera_id": carrera.id, "nombre": "Matías"},
+    )
+    assert r.status_code == 200
+    assert r.json()["nombre"] == "Matías"
+    codigo = r.json()["codigo"]
+
+    pub = client.get(f"/p/{codigo}")
+    assert pub.status_code == 200
+    assert pub.json()["apodo"] == "Matías"
+
+    # Limpiar nombre vuelve al apodo por defecto
+    r2 = auth_client.put("/perfil-publico/mio", json={"nombre": ""})
+    assert r2.status_code == 200
+    assert r2.json()["nombre"] is None
+    assert client.get(f"/p/{codigo}").json()["apodo"] == r2.json()["apodo"]
+
+
 def test_perfil_publico_inexistente_404(client):
     assert client.get("/p/zzzzzz").status_code == 404
