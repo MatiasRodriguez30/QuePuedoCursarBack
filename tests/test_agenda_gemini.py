@@ -118,7 +118,7 @@ def test_bot_modo_simple_no_llama_a_gemini(bot, gemini, monkeypatch):  # noqa: F
 
 def test_texto_suelto_con_gemini_caido_sigue_como_comando(bot, gemini, monkeypatch):  # noqa: F811
     _gemini_responde(monkeypatch, [], fallan=("modelo-a", "modelo-b"))
-    texto, _ = telegram_bot.responder_completo("Menu", CHAT)
+    texto, _ = telegram_bot.responder_completo("Banana", CHAT)
     assert "No entendí" in texto
 
 
@@ -200,6 +200,6 @@ def test_no_toca_eventos_ajenos_ni_institucionales(bot, gemini, monkeypatch):  #
 
 def test_texto_sin_nada_que_hacer_sigue_como_comando(bot, gemini, monkeypatch):  # noqa: F811
     _gemini_responde(monkeypatch, [])
-    texto, _ = telegram_bot.responder_completo("Menu", CHAT)
+    texto, _ = telegram_bot.responder_completo("Banana", CHAT)
     assert "No entendí" in texto
     assert telegram_bot._notas_sin_fecha == {}

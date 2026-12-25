@@ -296,3 +296,20 @@ class PortfolioVisita(Base):
     pais = Column(String(2), nullable=True)
     dispositivo = Column(String(12), nullable=False, default="escritorio")
 
+
+class PerfilPublicoVisita(Base):
+    """Visita al link corto público (/p/<codigo>). Sin IP cruda ni cookies:
+    usa un hash diario con sal para contar personas únicas y avisar en Telegram."""
+    __tablename__ = "perfil_publico_visitas"
+
+    id = Column(Integer, primary_key=True, index=True)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id", ondelete="CASCADE"), nullable=False, index=True)
+    codigo = Column(String(16), nullable=False, index=True)
+    creado = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
+    dia = Column(Date, nullable=False, index=True)
+    visitante = Column(String(32), nullable=False, index=True)
+    origen = Column(String(60), nullable=False, default="Directo")
+    pais = Column(String(2), nullable=True)
+    ciudad = Column(String(120), nullable=True)
+    dispositivo = Column(String(12), nullable=False, default="escritorio")
+

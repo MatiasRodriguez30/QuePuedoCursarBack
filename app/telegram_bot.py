@@ -32,7 +32,7 @@ from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy import func
 
-from app import config, models, notas_voz, portfolio, sistema_info, telegram_api
+from app import config, models, notas_voz, portfolio, pos_ia, sistema_info, telegram_api, visitas_progreso
 from app.database import DB_PATH, SessionLocal
 from app.routers.consultas import _estados_map, _puede_cursar
 from app.scheduler import _ahora_argentina, _formatear_texto, _segundos_hasta_proximo_envio, eventos_visibles
@@ -45,63 +45,93 @@ ARRANQUE = time.time()
 EDAD_MAXIMA_MENSAJE = 600  # un comando de hace más de 10 min ya no tiene sentido responderlo
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
+LINEA = "────────────────────────"
+MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+         "septiembre", "octubre", "noviembre", "diciembre"]
+
 AYUDA = (
-    "🎛️ Centro de Control Homelab — Comandos\n"
-    "───────────────────────────────────────\n"
-    "• /servicios — Menú interactivo con botones\n"
+    "❓ Ayuda — Todos los comandos\n"
+    f"{LINEA}\n"
+    "Lo más cómodo: /menu y navegás con botones.\n"
     "\n"
-    "🎙️ Agenda por voz\n"
-    "• Mandame una nota de voz (o un texto) con fechas y la anoto\n"
-    "  ej.: «el jueves a las 18 parcial de física»\n"
-    "• /agenda — Tus próximas fechas, ordenadas\n"
-    "• También corrige: «el parcial se pasó al jueves», «cancelá el dentista»\n"
-    "• /anotar <texto> — Anotar escribiendo\n"
+    "📅 Agenda\n"
+    "  /agenda — Próximas fechas\n"
+    "  /anotar <texto> — Anotar escribiendo\n"
+    "  🎙️ O mandame una nota de voz (o un texto) con la fecha:\n"
+    "  «el jueves a las 18 parcial de física». También corrige:\n"
+    "  «el parcial se pasó al jueves», «cancelá el dentista».\n"
     "\n"
-    "📚 Qué Puedo Cursar (/qpc)\n"
-    "• /hoy — Agenda de hoy\n"
-    "• /manana — Agenda de mañana\n"
-    "• /cursar — Materias que podés cursar ahora\n"
-    "• /qpcestado — Estado de API, base y dominio\n"
+    "🎓 Facultad\n"
+    "  /hoy · /manana — Agenda del día\n"
+    "  /cursar — Materias que podés cursar ahora\n"
+    "  /qpcestado — Estado de Qué Puedo Cursar\n"
+    "  /campus · /vencimientos · /materias — Campus UTN\n"
+    "  /arqui — Práctica de Arquitectura\n"
+    "  /ingles · /inglesrepaso — Inglés y tarjetas del día\n"
     "\n"
-    "⛏️ Servidor de Minecraft (/mc)\n"
-    "• /panelservidormc — Panel de administración (link)\n"
-    "• /token — Código temporal de acceso\n"
+    "🖥️ Homelab\n"
+    "  /pc — Batería, temperatura, RAM, discos y Wi-Fi\n"
+    "  /consumo — Consumo eléctrico\n"
+    "  /panel — Panel web del servidor\n"
+    "  /descargas — Gestor de descargas\n"
+    "  /streaming — Streaming a la TV Box\n"
+    "  /mc · /panelservidormc · /token — Minecraft\n"
     "\n"
-    "💳 POS Takana (/pos)\n"
-    "• /posalta — Dar de alta un usuario nuevo\n"
-    "• /posusuarios — Listar usuarios (cambiar clave o borrar)\n"
-    "• /posestado — Estado de API y usuarios\n"
-    "• /posbusqueda — Búsqueda por significado (on/off)\n"
+    "💼 Trabajo\n"
+    "  /pos — POS Takana · /posia — Asistente por voz o texto\n"
+    "  /posalta · /posusuarios · /posestado · /posbusqueda\n"
+    "  /portfolio · /portfolioadmin — matidevs.site\n"
     "\n"
-    "🎮 Streaming TV Box (/streaming)\n"
-    "• /streaming — Encender, apagar o ver estado de Sunshine\n"
+    "🤖 Agentes IA\n"
+    "  /agentes — Tablero agy\n"
+    "  /tarea <repo>: <qué hacer> — Crear una tarea\n"
+    "  /agy2 — Agente #2 en Docker\n"
+    "  /artex — Pentest autónomo: dormir o despertar\n"
     "\n"
-    "🎓 Campus Virtual UTN (/campus)\n"
-    "• /campus — Menú del campus virtual\n"
-    "• /vencimientos — Próximas entregas y eventos del campus\n"
-    "• /materias — Lista de materias inscriptas\n"
-    "\n"
-    "🤖 Agentes agy (/agentes)\n"
-    "• /agentes — Prender, apagar o ver el tablero agy\n"
-    "• /tarea <repo>: <qué hacer> — Crear y ejecutar una tarea\n"
-    "\n"
-    "🚀 Agente agy #2 en Docker (/agy2)\n"
-    "• /agy2 — Prender, apagar o ver estado del agente 2\n"
-    "\n"
-    "📝 Práctica Arquitectura (/arqui)\n"
-    "• /arqui — Link y sesiones conectadas con ubicación\n"
-    "\n"
-    "🌐 Portfolio (/portfolio)\n"
-    "• /portfolio — Visitas a matidevs.site: por día, de dónde llegan y países\n"
-    "• /portfolioadmin — Enlace para entrar al admin de matidevs.site (informes, imágenes)\n"
-    "\n"
-    "💻 Homelab & Equipo\n"
-    "• /pc — Batería, temperatura, RAM, discos y Wi-Fi\n"
-    "• /consumo — Consumo eléctrico actual\n"
-    "• /estado — Qué Puedo Cursar + el equipo\n"
-    "• /cancelar — Cancela una operación pendiente\n"
-    "• /ayuda — Muestra esta lista"
+    "⚙️ General\n"
+    "  /estado — Resumen de servicios y equipo\n"
+    "  /cancelar — Cancela lo que esté pendiente"
 )
+
+# Secciones del menú principal: clave -> (icono, nombre, descripción, botones).
+SECCIONES = {
+    "facultad": ("🎓", "Facultad", "Cursada, campus y estudio", [
+        ("📚 Qué Puedo Cursar", "cmd:qpc"), ("🏫 Campus UTN", "cmd:campus"),
+        ("📝 Arquitectura", "cmd:arqui"), ("🇬🇧 Inglés", "cmd:ingles"),
+    ]),
+    "homelab": ("🖥️", "Homelab", "El servidor y sus servicios", [
+        ("💻 Estado del equipo", "cmd:pc"), ("⚡ Consumo", "cmd:consumo"),
+        ("🗂️ Panel web", "cmd:panel"), ("⬇️ Descargador", "cmd:descargas"),
+        ("🎮 Streaming TV", "cmd:streaming"), ("⛏️ Minecraft", "cmd:mc"),
+    ]),
+    "trabajo": ("💼", "Trabajo", "Negocio y proyectos", [
+        ("💳 POS Takana", "cmd:pos"), ("🌐 Portfolio", "cmd:portfolio"),
+    ]),
+    "ia": ("🤖", "Agentes IA", "Tareas automáticas con agy", [
+        ("📋 Tablero de agentes", "cmd:agentes"), ("🚀 Agente #2 (Docker)", "cmd:agy2"),
+        ("🛡️ ARTEX (pentest)", "cmd:artex"),
+    ]),
+}
+# A qué sección vuelve cada pantalla con «⬅️».
+SECCION_DE = {
+    "qpc": "facultad", "campus": "facultad", "arqui": "facultad", "ingles": "facultad",
+    "pc": "homelab", "consumo": "homelab", "panel": "homelab", "descargas": "homelab",
+    "streaming": "homelab", "mc": "homelab",
+    "pos": "trabajo", "portfolio": "trabajo",
+    "agentes": "ia", "agy2": "ia", "artex": "ia",
+}
+# Lo que Telegram muestra al tocar «/» o el botón Menú.
+COMANDOS_MENU = [
+    ("menu", "🎛️ Menú principal"),
+    ("agenda", "📅 Mis próximas fechas"),
+    ("hoy", "🗓️ Agenda de hoy"),
+    ("pc", "💻 Estado del servidor"),
+    ("descargas", "⬇️ Gestor de descargas"),
+    ("pos", "💳 POS Takana"),
+    ("agentes", "🤖 Tablero de agentes"),
+    ("ayuda", "❓ Todos los comandos"),
+    ("cancelar", "✖️ Cancelar lo pendiente"),
+]
 
 # Filas de botones: (texto, dato). El dato vuelve en el callback_query al tocarlo.
 Botones = List[List[Tuple[str, str]]]
@@ -388,6 +418,10 @@ def _pedir_pos(metodo: str, ruta: str, cuerpo: Optional[dict] = None, timeout: i
         return None, "El POS rechazó el token interno: revisá que POS_INTERNO_TOKEN sea igual al INTERNO_TOKEN del POS."
     if codigo == 404 and ruta.startswith("/api/interno/busqueda"):
         return None, "El POS no tiene la búsqueda por significado o rechazó el token interno."
+    if codigo == 404 and (ruta.startswith("/api/interno/ai/") or ruta.startswith("/api/interno/productos/")):
+        if isinstance(datos, dict) and datos.get("detail") and datos.get("detail") != "Not Found":
+            return None, str(datos["detail"])
+        return None, "El POS no tiene el asistente interno o rechazó el token interno."
     if codigo == 404:
         return None, "Ese usuario no existe."
     return None, f"El POS respondió con un error (HTTP {codigo})."
@@ -398,7 +432,7 @@ def _pos_estado() -> str:
         "💳 POS Takana — Estado",
         "────────────────────────",
         "• Web: https://pos.matidevs.site",
-        f"• API pública: {_probar_url(config.POS_PUBLICA_URL.rstrip('/') + '/openapi.json')}",
+        f"• API pública: {_probar_url(config.POS_PUBLICA_URL.rstrip('/') + '/api/salud')}",
     ]
     usuarios, error = _pedir_pos("GET", "/api/interno/usuarios")
     lineas.append(f"• Usuarios: {len(usuarios)}" if error is None else "• Usuarios: " + error)
@@ -410,7 +444,7 @@ def _pos_usuarios() -> Respuesta:
     if error:
         return error, None
     alta = [("➕ Dar de alta usuario", "pos:alta")]
-    volver = [("⬅️ Volver a POS", "cmd:pos")]
+    volver = [("⬅️ POS", "cmd:pos"), ("🏠 Inicio", "cmd:servicios")]
     if not usuarios:
         return "El POS no tiene usuarios todavía.", [alta, volver]
     texto = (
@@ -518,7 +552,7 @@ def _pos_busqueda(accion: Optional[str] = None) -> Respuesta:
         texto = ("Búsqueda por significado del POS: 🔴 apagada\n"
                  "El POS busca por texto (palabras exactas, sin importar acentos).")
         boton = ("Prender", "pos:busqueda:encender")
-    return texto, [[boton]]
+    return texto, [[boton], [("⬅️ POS", "cmd:pos"), ("🏠 Inicio", "cmd:servicios")]]
 
 
 def _boton_pos(accion: str, chat_id) -> Optional[Respuesta]:
@@ -569,7 +603,7 @@ def _menu_streaming() -> Respuesta:
             "🎮 Streaming TV Box (Moonlight / Sunshine)\n"
             "Estado: ⚠️ Controlador local no responde\n\n"
             "Revisá sunshine-control.service en el servidor.",
-            [[("⬅️ Volver a servicios", "cmd:servicios")]],
+            [_nav_de("streaming")],
         )
 
     running = info.get("running", False)
@@ -587,9 +621,8 @@ def _menu_streaming() -> Respuesta:
             "Abrí Moonlight para conectar tu DualShock 4 y jugar a New Super Mario Bros. Wii a 60 FPS."
         )
         botones = [
-            [("⏹️ Detener Streaming", "streaming:stop")],
-            [("🔄 Actualizar Estado", "cmd:streaming")],
-            [("⬅️ Volver a servicios", "cmd:servicios")],
+            [("⏹️ Detener", "streaming:stop"), ("🔄 Actualizar", "cmd:streaming")],
+            _nav_de("streaming"),
         ]
     else:
         texto = (
@@ -601,9 +634,8 @@ def _menu_streaming() -> Respuesta:
             "Tocá el botón para encender el servidor y jugar en el televisor."
         )
         botones = [
-            [("▶️ Iniciar Streaming", "streaming:start")],
-            [("🔄 Actualizar Estado", "cmd:streaming")],
-            [("⬅️ Volver a servicios", "cmd:servicios")],
+            [("▶️ Iniciar", "streaming:start"), ("🔄 Actualizar", "cmd:streaming")],
+            _nav_de("streaming"),
         ]
     return texto, botones
 
@@ -624,6 +656,51 @@ def _boton_streaming(accion: str, chat_id) -> Optional[Respuesta]:
             [("🔄 Reintentar", "streaming:stop"), ("⬅️ Volver", "cmd:streaming")]
         ]
     return _menu_streaming()
+
+
+def _llamar_descargas(metodo: str, ruta: str, timeout: int = 5) -> Optional[dict]:
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:47996{ruta}", method=metodo)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        logger.warning("Descargas controller error: %s", e)
+        return None
+
+
+def _menu_descargas() -> Respuesta:
+    titulo = "⬇️ Descargador (aria2 + AriaNg)\n────────────────────────\n"
+    volver = _nav_de("descargas")
+    actualizar = ("🔄 Actualizar", "cmd:descargas")
+    info = _llamar_descargas("GET", "/status")
+    if not info:
+        return (titulo + "Estado: ⚠️ Controlador local no responde\n\n"
+                "Revisá aria2-control.service en el servidor."), [[actualizar], volver]
+    libre = f"💾 Espacio libre: {info.get('libre', 0) / 1024 ** 3:.0f} GB"
+    if not info.get("running"):
+        return (titulo + f"Estado: 🔴 Apagado\n{libre}\n\n"
+                "Al prenderlo, sigue con lo que haya quedado pendiente."), [
+            [("▶️ Prender", "descargas:start"), actualizar], volver]
+    lineas = [f"Estado: 🟢 Prendido\n{libre}", f"🏠 En casa (Wi-Fi): {info.get('web_url', '')}", ""]
+    activas = info.get("descargas")
+    if activas is None:
+        lineas.append("Arrancando… tocá Actualizar en unos segundos.")
+    elif not activas:
+        lineas.append("Sin descargas en curso.")
+    for d in (activas or [])[:10]:
+        pct = f"{d['hecho'] * 100 / d['total']:.1f}%" if d.get("total") else "…"
+        lineas.append(f"• {d['nombre'][:80]} — {pct} a {d['velocidad'] / 1024 ** 2:.1f} MB/s")
+    return titulo + "\n".join(lineas), [[("⏹️ Apagar", "descargas:stop"), actualizar], volver]
+
+
+def _boton_descargas(accion: str) -> Respuesta:
+    if accion in ("start", "stop"):
+        res = _llamar_descargas("POST", f"/{accion}", timeout=25)
+        if not (res and res.get("ok")):
+            verbo = "prender" if accion == "start" else "apagar"
+            return f"No se pudo {verbo} el descargador.", [
+                [("🔄 Reintentar", f"descargas:{accion}"), ("⬅️ Volver", "cmd:descargas")]]
+    return _menu_descargas()
 
 
 def _llamar_agy2(metodo: str, ruta: str, timeout: int = 5) -> Optional[dict]:
@@ -647,7 +724,7 @@ def _menu_agy2() -> Respuesta:
             "🚀 Agente agy #2 (Docker)\n"
             "Estado: ⚠️ Controlador local no responde\n\n"
             "Revisá agy2-control.service en el servidor.",
-            [[("⬅️ Volver a servicios", "cmd:servicios")]],
+            [_nav_de("agy2")],
         )
 
     running = info.get("running", False)
@@ -663,9 +740,8 @@ def _menu_agy2() -> Respuesta:
             "👉 `docker exec -it agy-worker2 agy`"
         )
         botones = [
-            [("⏹️ Detener Agente 2", "agy2:stop")],
-            [("🔄 Actualizar Estado", "cmd:agy2")],
-            [("⬅️ Volver a servicios", "cmd:servicios")],
+            [("⏹️ Detener", "agy2:stop"), ("🔄 Actualizar", "cmd:agy2")],
+            _nav_de("agy2"),
         ]
     else:
         texto = (
@@ -675,9 +751,8 @@ def _menu_agy2() -> Respuesta:
             "Tocá el botón para encender el contenedor y poder usar la segunda cuenta."
         )
         botones = [
-            [("▶️ Iniciar Agente 2", "agy2:start")],
-            [("🔄 Actualizar Estado", "cmd:agy2")],
-            [("⬅️ Volver a servicios", "cmd:servicios")],
+            [("▶️ Iniciar", "agy2:start"), ("🔄 Actualizar", "cmd:agy2")],
+            _nav_de("agy2"),
         ]
     return texto, botones
 
@@ -700,6 +775,75 @@ def _boton_agy2(accion: str, chat_id) -> Optional[Respuesta]:
     return _menu_agy2()
 
 
+# ─── ARTEX ────────────────────────────────────────────────────────────────────
+
+def _llamar_artex(metodo: str, ruta: str, timeout: int = 5) -> Optional[dict]:
+    try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:47992{ruta}",
+            headers={"User-Agent": "TelegramBot/1.0"},
+            method=metodo,
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        logger.warning("ARTEX controller error: %s", e)
+        return None
+
+
+def _menu_artex() -> Respuesta:
+    info = _llamar_artex("GET", "/status")
+    if not info:
+        return (
+            "🛡️ ARTEX — Pentest autónomo\n"
+            "Estado: ⚠️ Controlador local no responde\n\n"
+            "Revisá artex-control.service en el servidor.",
+            [_nav_de("artex")],
+        )
+    if info.get("running", False):
+        texto = (
+            "🛡️ ARTEX — Pentest autónomo\n"
+            "Estado: 🟢 Despierto\n\n"
+            "🌐 Panel: " + info.get("url", "http://192.168.1.44:8787") + "\n"
+            "💤 Se duerme solo si queda sin actividad."
+        )
+        botones = [
+            [("💤 Dormir", "artex:stop"), ("🔄 Actualizar", "cmd:artex")],
+            _nav_de("artex"),
+        ]
+    else:
+        texto = (
+            "🛡️ ARTEX — Pentest autónomo\n"
+            "Estado: 💤 Dormido\n\n"
+            "Está apagado para no gastar RAM. Tocá el botón para despertarlo."
+        )
+        botones = [
+            [("▶️ Despertar", "artex:start"), ("🔄 Actualizar", "cmd:artex")],
+            _nav_de("artex"),
+        ]
+    return texto, botones
+
+
+def _boton_artex(accion: str, chat_id) -> Optional[Respuesta]:
+    if accion == "start":
+        res = _llamar_artex("POST", "/start", timeout=60)
+        if res and res.get("ok"):
+            texto, botones = _menu_artex()
+            return "Despertando ARTEX... 🛡️\n\n" + texto, botones
+        return "No se pudo despertar ARTEX. Revisá los logs.", [
+            [("🔄 Reintentar", "artex:start"), ("⬅️ Volver", "cmd:artex")]
+        ]
+    if accion == "stop":
+        res = _llamar_artex("POST", "/stop")
+        if res and res.get("ok"):
+            texto, botones = _menu_artex()
+            return "ARTEX se fue a dormir. 💤\n\n" + texto, botones
+        return "No se pudo dormir ARTEX. Revisá los logs.", [
+            [("🔄 Reintentar", "artex:stop"), ("⬅️ Volver", "cmd:artex")]
+        ]
+    return _menu_artex()
+
+
 def _llamar_campus(metodo: str, ruta: str, timeout: int = 15) -> Optional[dict]:
     try:
         req = urllib.request.Request(
@@ -716,12 +860,11 @@ def _llamar_campus(metodo: str, ruta: str, timeout: int = 15) -> Optional[dict]:
 
 def _menu_campus() -> Respuesta:
     return (
-        "🎓 Campus Virtual UTN FRM\n\n"
+        f"🏫 Campus Virtual UTN FRM\n{LINEA}\n"
         "Elegí qué querés consultar:",
         [
-            [("⏰ Próximos Vencimientos", "campus:vencimientos")],
-            [("📚 Mis Materias", "campus:materias")],
-            [("⬅️ Volver a servicios", "cmd:servicios")],
+            [("⏰ Vencimientos", "campus:vencimientos"), ("📚 Mis materias", "campus:materias")],
+            _nav_de("campus"),
         ],
     )
 
@@ -876,7 +1019,7 @@ def _menu_agentes() -> Respuesta:
             "🤖 Tablero de agentes (agy)\n"
             "Estado: ⚠️ Controlador local no responde\n\n"
             "Revisá agy-kanban-control.service en el servidor.",
-            [[("⬅️ Volver a servicios", "cmd:servicios")]],
+            [_nav_de("agentes")],
         )
     if info.get("estado") == "active":
         principal = ("⏹️ Apagar tablero", "agentes:stop")
@@ -887,7 +1030,7 @@ def _menu_agentes() -> Respuesta:
     return _texto_agentes(info), [
         [("📋 Para revisar" + (f" ({pendientes})" if pendientes else ""), "agentes:lista"), ("➕ Nueva tarea", "agentes:nueva")],
         [principal, ("🔄 Actualizar", "cmd:agentes")],
-        [("⬅️ Volver a servicios", "cmd:servicios")],
+        _nav_de("agentes"),
     ]
 
 
@@ -1433,9 +1576,20 @@ def _procesar_voz(chat_id, file_id: str) -> None:
     """Corre en un hilo aparte: transcribir puede tardar y no debe frenar al bot."""
     try:
         audio = telegram_api.descargar_archivo(file_id)
-        texto = notas_voz.transcribir(audio)
+        modo_pos = pos_ia.esta_activo(chat_id)
+        pista = pos_ia.obtener_pista(_pedir_pos) if modo_pos else pos_ia.obtener_pista_mixta(_pedir_pos)
+        texto = notas_voz.transcribir(audio, pista=pista)
         if not texto:
             _enviar(chat_id, ("No escuché nada en el audio. ¿Probás de nuevo?", None))
+            return
+        if modo_pos:
+            _enviar(chat_id, pos_ia.procesar_texto(chat_id, texto, _pedir_pos, dictado=True))
+            return
+        # Audio suelto: detecta localmente si habla de productos/ventas del POS
+        # sin exigir entrar antes a /posia (las notas con fecha siguen yendo a agenda).
+        tiene_fecha = bool(notas_voz.extraer_notas(texto, _ahora_argentina()))
+        if pos_ia.es_sobre_productos(texto, tiene_fecha=tiene_fecha):
+            _enviar(chat_id, pos_ia.procesar_texto(chat_id, texto, _pedir_pos, dictado=True))
             return
         _enviar(chat_id, _guardar_notas(texto, chat_id))
     except notas_voz.TranscriptorCaido:
@@ -1457,25 +1611,59 @@ def _recibir_voz(mensaje: dict, chat_id) -> None:
     threading.Thread(target=_procesar_voz, args=(chat_id, audio["file_id"]), daemon=True, name="telegram-voz").start()
 
 
+def _nav(seccion: Optional[str] = None) -> List[Tuple[str, str]]:
+    """Fila de navegación: volver a la sección (si hay) y al inicio."""
+    if seccion in SECCIONES:
+        return [(f"⬅️ {SECCIONES[seccion][1]}", f"cmd:{seccion}"), ("🏠 Inicio", "cmd:servicios")]
+    return [("🏠 Inicio", "cmd:servicios")]
+
+
+def _nav_de(pantalla: str) -> List[Tuple[str, str]]:
+    return _nav(SECCION_DE.get(pantalla))
+
+
+def _en_pares(botones: List[Tuple[str, str]]) -> Botones:
+    return [botones[i:i + 2] for i in range(0, len(botones), 2)]
+
+
+def _resumen_equipo() -> str:
+    partes = []
+    try:
+        up = sistema_info.uptime_segundos()
+        if up is not None:
+            partes.append(f"🟢 Servidor en línea hace {sistema_info.duracion(up)}")
+        t = sistema_info.temperatura_cpu()
+        if t is not None:
+            partes.append(f"🌡️ {t:.0f} °C" + (" ⚠️" if t >= 85 else ""))
+        b = sistema_info.bateria()
+        if b and b.get("porcentaje") is not None:
+            partes.append(("🔌" if b.get("enchufado") is not False else "🪫") + f" {b['porcentaje']}%")
+    except Exception:
+        logger.exception("Telegram: no se pudo armar el resumen del equipo")
+    return " · ".join(partes)
+
+
 def _menu_servicios() -> Respuesta:
-    texto = (
-        "🎛️ Centro de Control — Homelab\n"
-        "────────────────────────\n"
-        "Elegí una sección para gestionar:"
-    )
-    return texto, [
-        [("📅 Mi agenda (notas de voz)", "cmd:agenda")],
-        [("📚 Qué Puedo Cursar", "cmd:qpc")],
-        [("⛏️ Servidor de Minecraft", "cmd:mc")],
-        [("💳 POS Takana", "cmd:pos")],
-        [("🎮 Streaming TV Box", "cmd:streaming")],
-        [("🎓 Campus UTN FRM", "cmd:campus")],
-        [("🤖 Tablero de Agentes (agy)", "cmd:agentes")],
-        [("🚀 Agente agy #2 (Docker)", "cmd:agy2")],
-        [("🖥️ Panel del Homelab", "cmd:panel")],
-        [("📝 Práctica Arquitectura", "cmd:arqui")],
-        [("🌐 Portfolio (visitas y admin)", "cmd:portfolio")],
+    ahora = _ahora_argentina()
+    saludo = "Buen día" if 6 <= ahora.hour < 13 else "Buenas tardes" if ahora.hour < 20 else "Buenas noches"
+    fecha = f"{DIAS[ahora.weekday()]} {ahora.day} de {MESES[ahora.month - 1]}, {ahora:%H:%M}"
+    lineas = ["🎛️ Centro de Control", f"{saludo} 👋 · {fecha}", LINEA]
+    resumen = _resumen_equipo()
+    if resumen:
+        lineas += [resumen, ""]
+    lineas.append("Elegí una sección 👇")
+    return "\n".join(lineas), [
+        [("📅 Mi agenda", "cmd:agenda"), ("🗓️ Hoy", "cmd:hoy")],
+        [("🎓 Facultad", "cmd:facultad"), ("🖥️ Homelab", "cmd:homelab")],
+        [("💼 Trabajo", "cmd:trabajo"), ("🤖 Agentes IA", "cmd:ia")],
+        [("❓ Ayuda", "cmd:ayuda"), ("🔄 Actualizar", "cmd:servicios")],
     ]
+
+
+def _menu_seccion(clave: str) -> Respuesta:
+    icono, nombre, descripcion, botones = SECCIONES[clave]
+    texto = f"{icono} {nombre}\n{LINEA}\n{descripcion}.\nElegí una opción 👇"
+    return texto, _en_pares(botones) + [_nav()]
 
 
 ARQUI_ONLINE_URL = os.environ.get("ARQUI_ONLINE_URL", "http://127.0.0.1:8766/status")
@@ -1576,7 +1764,22 @@ def _menu_arqui() -> Respuesta:
     )
     return texto, [
         [("🔄 Actualizar", "cmd:arqui")],
-        [("⬅️ Volver a servicios", "cmd:servicios")],
+        _nav_de("arqui"),
+    ]
+
+
+def _menu_visitas_progreso() -> Respuesta:
+    db = SessionLocal()
+    try:
+        texto = visitas_progreso.texto_visitas(db)
+    except Exception:
+        logger.exception("Telegram: no se pudieron leer las visitas del progreso público")
+        texto = "No pude leer las visitas de tu progreso público."
+    finally:
+        db.close()
+    return texto, [
+        [("🔄 Actualizar", "cmd:visitasprogreso")],
+        [("⬅️ Qué Puedo Cursar", "cmd:qpc"), ("🏠 Inicio", "cmd:servicios")],
     ]
 
 
@@ -1590,9 +1793,8 @@ def _menu_portfolio() -> Respuesta:
     finally:
         db.close()
     return texto, [
-        [("🔐 Entrar al admin", "cmd:portfolioadmin")],
-        [("🔄 Actualizar", "cmd:portfolio")],
-        [("⬅️ Volver a servicios", "cmd:servicios")],
+        [("🔐 Entrar al admin", "cmd:portfolioadmin"), ("🔄 Actualizar", "cmd:portfolio")],
+        _nav_de("portfolio"),
     ]
 
 
@@ -1624,6 +1826,97 @@ def _portfolio_admin() -> Respuesta:
     return texto, [[("🔐 Abrir el admin", "url:" + url)], [("🔄 Otro enlace", "cmd:portfolioadmin")], volver]
 
 
+
+INGLES_API_URL = os.environ.get("INGLES_API_URL", "http://127.0.0.1:8750")
+INGLES_LAN_URL = "http://192.168.1.44:8750"
+INGLES_TAILSCALE_URL = "http://100.107.211.46:8750"
+
+
+def _llamar_ingles(ruta: str, timeout: float = 2.5) -> Optional[dict]:
+    try:
+        req = urllib.request.Request(
+            INGLES_API_URL.rstrip("/") + ruta,
+            method="GET",
+            headers={"User-Agent": "TelegramBot/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
+def _menu_ingles() -> Respuesta:
+    datos = _llamar_ingles("/api/curriculum")
+    if not datos:
+        texto = (
+            "🇬🇧 Inglés — Ruta de Verano\n"
+            "────────────────────────\n"
+            "Estado: 🔴 No respondió (revisá el contenedor ingles-verano-app)\n\n"
+            f"🏠 Wi-Fi casa: {INGLES_LAN_URL}\n"
+            f"📱 Tailscale: {INGLES_TAILSCALE_URL}"
+        )
+        return texto, [
+            [("🔄 Reintentar", "cmd:ingles")],
+            _nav_de("ingles"),
+        ]
+
+    s = datos.get("summary") or {}
+    unidades = datos.get("units") or []
+    activa = next((u for u in unidades if u.get("unlocked") and not u.get("completed")), unidades[0] if unidades else None)
+    linea_activa = (
+        f"• Siguiente: {activa['code']} — {activa['title']} (p.{activa['book_ref']['book_page']})\n"
+        if activa and activa.get("book_ref")
+        else ""
+    )
+    tutor = "Gemini IA" if s.get("ai_enabled") else "Evaluador local"
+    texto = (
+        "🇬🇧 Inglés — Ruta de Verano (B1+ → B2)\n"
+        "────────────────────────\n"
+        "Estado: 🟢 Activo\n"
+        f"• Files superadas: {s.get('completed_units', 0)}/{s.get('total_units', 0)}\n"
+        f"• Racha: {s.get('streak_current', 0)}d (máx {s.get('streak_best', 0)}d) · XP: {s.get('total_xp', 0)}\n"
+        f"• Tarjetas SRS hoy: {s.get('due_srs_count', 0)}\n"
+        f"• Meta de verano: faltan {s.get('days_remaining', 0)}d ({s.get('daily_goal_minutes', 45)} min/día)\n"
+        f"• Tutor oral: {tutor}\n"
+        f"{linea_activa}\n"
+        f"🏠 Wi-Fi casa: {INGLES_LAN_URL}\n"
+        f"📱 Tailscale: {INGLES_TAILSCALE_URL}\n\n"
+        "Tip: en Chrome/Safari tocá 'Agregar a pantalla de inicio' para dejarla como app."
+    )
+    return texto, [
+        [("🃏 Tarjetas de hoy", "cmd:inglesrepaso"), ("🔄 Actualizar", "cmd:ingles")],
+        _nav_de("ingles"),
+    ]
+
+
+def _ingles_repaso() -> Respuesta:
+    datos = _llamar_ingles("/api/srs/due?limit=5")
+    volver = [("⬅️ Volver a Inglés", "cmd:ingles")]
+    if not datos:
+        return ("No pude consultar el mazo de Inglés ahora.", [[("🔄 Reintentar", "cmd:inglesrepaso")], volver])
+    tarjetas = datos.get("cards") or []
+    pendientes = int(datos.get("due_count", 0))
+    if not tarjetas:
+        return (
+            "🇬🇧 Repaso SRS — Inglés\n"
+            "────────────────────────\n"
+            "🎉 ¡Al día por hoy! No te quedan tarjetas vencidas.",
+            [[("🔄 Actualizar", "cmd:inglesrepaso")], volver],
+        )
+    lineas = [
+        f"🇬🇧 Repaso rápido ({len(tarjetas)} de {pendientes} pendientes)",
+        "────────────────────────",
+    ]
+    for i, c in enumerate(tarjetas, start=1):
+        cat = "Error tuyo" if c.get("category") == "error_refuerzo" else str(c.get("category", "")).replace("_", " ")
+        lineas.append(f"{i}. {c.get('front', '')} → {c.get('back', '')}")
+        if c.get("example"):
+            lineas.append(f"   Ej: {c['example'][:110]}")
+        lineas.append(f"   [{c.get('unit_id', '')} · {cat}]")
+    lineas.append(f"\nPara calificarlas y escuchar audio: {INGLES_TAILSCALE_URL}")
+    return "\n".join(lineas), [[("🔄 Actualizar", "cmd:inglesrepaso")], volver]
+
+
 def _menu_panel() -> Respuesta:
     texto = (
         "🖥️ Panel del Homelab\n"
@@ -1634,7 +1927,7 @@ def _menu_panel() -> Respuesta:
         "🔒 Sin login: solo funciona dentro de la red de casa. "
         "Tip: en el navegador, Agregar a pantalla de inicio lo instala como app."
     )
-    return texto, [[("⬅️ Volver a servicios", "cmd:servicios")]]
+    return texto, [_nav_de("panel")]
 
 
 def _menu_qpc() -> Respuesta:
@@ -1644,10 +1937,10 @@ def _menu_qpc() -> Respuesta:
         "Consultá tu plan de estudio, materias habilitadas y horarios:"
     )
     return texto, [
-        [("📅 Agenda de hoy", "cmd:hoy"), ("📅 Agenda de mañana", "cmd:manana")],
-        [("📖 Materias para cursar", "cmd:cursar")],
+        [("📅 Hoy", "cmd:hoy"), ("📅 Mañana", "cmd:manana")],
+        [("📖 Para cursar", "cmd:cursar"), ("👀 Visitas", "cmd:visitasprogreso")],
         [("📊 Estado del servicio", "cmd:qpcestado")],
-        [("⬅️ Volver a servicios", "cmd:servicios")],
+        _nav_de("qpc"),
     ]
 
 
@@ -1663,8 +1956,8 @@ def _menu_mc() -> Respuesta:
         "• /token — Solicitar código de acceso"
     )
     return texto, [
-        [("Link del panel", "cmd:panelservidormc"), ("Código de acceso", "cmd:token")],
-        [("⬅️ Volver a servicios", "cmd:servicios")],
+        [("🔗 Link del panel", "cmd:panelservidormc"), ("🔑 Código de acceso", "cmd:token")],
+        _nav_de("mc"),
     ]
 
 
@@ -1676,10 +1969,10 @@ def _menu_pos() -> Respuesta:
         "Nota: Los usuarios del sistema sólo se dan de alta desde acá."
     )
     return texto, [
-        [("➕ Dar de alta usuario", "pos:alta")],
-        [("👥 Usuarios", "cmd:posusuarios"), ("📊 Estado de la API", "cmd:posestado")],
-        [("🔍 Búsqueda por significado", "cmd:posbusqueda")],
-        [("⬅️ Volver a servicios", "cmd:servicios")],
+        [("🤖 Asistente (voz o texto)", "posia:entrar")],
+        [("👥 Usuarios", "cmd:posusuarios"), ("➕ Alta de usuario", "pos:alta")],
+        [("🔍 Búsqueda IA", "cmd:posbusqueda"), ("📊 Estado", "cmd:posestado")],
+        _nav_de("pos"),
     ]
 
 
@@ -1717,7 +2010,25 @@ def responder_completo(texto: str, chat_id) -> Optional[Respuesta]:
             return _agentes_mas(esperando[1], texto)
         if esperando[0] == "nota_fecha":
             return _nota_con_fecha(texto, chat_id)
-    if _normalizar_comando(texto) == "tarea":
+    if pos_ia.esperando_sku(chat_id) and not texto.strip().startswith("/"):
+        return pos_ia.recibir_sku(chat_id, texto, _pedir_pos)
+    cmd_norm = _normalizar_comando(texto)
+    if cmd_norm == "posia":
+        partes = texto.strip().split(None, 1)
+        if len(partes) > 1:
+            threading.Thread(
+                target=lambda: _enviar(chat_id, pos_ia.procesar_texto(chat_id, partes[1], _pedir_pos)),
+                daemon=True, name="telegram-posia",
+            ).start()
+            return "⏳ Procesando pedido del POS…", None
+        return pos_ia.entrar(chat_id)
+    if pos_ia.esta_activo(chat_id) and not texto.strip().startswith("/"):
+        threading.Thread(
+            target=lambda: _enviar(chat_id, pos_ia.procesar_texto(chat_id, texto, _pedir_pos)),
+            daemon=True, name="telegram-posia",
+        ).start()
+        return "⏳ Procesando pedido del POS…", None
+    if cmd_norm == "tarea":
         partes = texto.strip().split(None, 1)
         return _agentes_nueva(partes[1] if len(partes) > 1 else "", chat_id)
     if _normalizar_comando(texto) == "anotar":
@@ -1752,14 +2063,20 @@ def responder_boton(dato: str, chat_id) -> Optional[Respuesta]:
         return _ejecutar(resto, chat_id)
     if tipo == "pos":
         return _boton_pos(resto, chat_id)
+    if tipo == "posia":
+        return pos_ia.manejar_boton(resto, chat_id, _pedir_pos)
     if tipo == "streaming":
         return _boton_streaming(resto, chat_id)
+    if tipo == "descargas":
+        return _boton_descargas(resto)
     if tipo == "campus":
         return _boton_campus(resto, chat_id)
     if tipo == "agentes":
         return _boton_agentes(resto, chat_id)
     if tipo == "agy2":
         return _boton_agy2(resto, chat_id)
+    if tipo == "artex":
+        return _boton_artex(resto, chat_id)
     if tipo == "nota":
         return _boton_nota(resto, chat_id)
     return None
@@ -1769,15 +2086,27 @@ COMANDOS_CON_BASE = ("hoy", "manana", "cursar", "estado", "pc", "consumo", "qpce
 
 
 def _ejecutar(comando: str, chat_id) -> Respuesta:
-    if comando in ("start", "ayuda", "help"):
-        return AYUDA, _menu_servicios()[1]
-    if comando == "cancelar":
-        return "Listo, cancelado.", None
+    if comando in ("start", "menu", "inicio"):
+        return _menu_servicios()
+    if comando in ("ayuda", "help"):
+        return AYUDA, [_nav()]
+    if comando in SECCIONES:
+        return _menu_seccion(comando)
+    if comando in ("cancelar", "salir"):
+        if pos_ia.esperando_sku(chat_id):
+            pos_ia.limpiar_sku(chat_id)
+            return "Carga de código cancelada.", None
+        if pos_ia.esta_activo(chat_id):
+            return pos_ia.salir(chat_id)
+        if comando == "cancelar":
+            return "Listo, cancelado.", None
     menus = {"servicios": _menu_servicios, "qpc": _menu_qpc, "mc": _menu_mc, "pos": _menu_pos,
              "posusuarios": _pos_usuarios, "posbusqueda": _pos_busqueda, "streaming": _menu_streaming,
+             "descargas": _menu_descargas, "artex": _menu_artex,
              "campus": _menu_campus, "agentes": _menu_agentes, "agy2": _menu_agy2,
-             "panel": _menu_panel, "arqui": _menu_arqui,
-             "portfolio": _menu_portfolio, "portfolioadmin": _portfolio_admin}
+             "panel": _menu_panel, "arqui": _menu_arqui, "ingles": _menu_ingles, "inglesrepaso": _ingles_repaso,
+             "portfolio": _menu_portfolio, "portfolioadmin": _portfolio_admin,
+             "visitasprogreso": _menu_visitas_progreso, "visitas": _menu_visitas_progreso}
     if comando in menus:
         return menus[comando]()
     if comando in ("agenda", "fechas", "agendatodo"):
@@ -1790,15 +2119,29 @@ def _ejecutar(comando: str, chat_id) -> Respuesta:
         return _pos_alta_inicio(chat_id)
     simples = {"panelservidormc": _panel_mc, "token": _token_panel, "posestado": _pos_estado}
     if comando in simples:
-        return simples[comando](), None
+        return simples[comando](), BOTONES_DE.get(comando)
     if comando not in COMANDOS_CON_BASE:
-        texto = (
-            "No entendí ese comando.\n\n"
-            "🎛️ Centro de Control — Homelab\n"
-            "────────────────────────\n"
-            "Elegí una sección para gestionar o escribí /ayuda:"
-        )
-        return texto, _menu_servicios()[1]
+        return "No entendí ese comando 🤔\nUsá los botones o escribí /ayuda.", _menu_servicios()[1]
+    respuesta = _ejecutar_con_base(comando)
+    return respuesta[0], BOTONES_DE.get(comando, [_nav()])
+
+
+# Botones al pie de las respuestas de los comandos sueltos, para seguir navegando.
+BOTONES_DE: Dict[str, Botones] = {
+    "hoy": [[("📅 Mañana", "cmd:manana"), ("📖 Para cursar", "cmd:cursar")], [("⬅️ Qué Puedo Cursar", "cmd:qpc")] + _nav()],
+    "manana": [[("📅 Hoy", "cmd:hoy"), ("📖 Para cursar", "cmd:cursar")], [("⬅️ Qué Puedo Cursar", "cmd:qpc")] + _nav()],
+    "cursar": [[("📅 Hoy", "cmd:hoy"), ("📅 Mañana", "cmd:manana")], [("⬅️ Qué Puedo Cursar", "cmd:qpc")] + _nav()],
+    "qpcestado": [[("🔄 Actualizar", "cmd:qpcestado")], [("⬅️ Qué Puedo Cursar", "cmd:qpc")] + _nav()],
+    "pc": [[("🔄 Actualizar", "cmd:pc"), ("⚡ Consumo", "cmd:consumo")], _nav_de("pc")],
+    "consumo": [[("🔄 Actualizar", "cmd:consumo"), ("💻 Equipo", "cmd:pc")], _nav_de("consumo")],
+    "estado": [[("🔄 Actualizar", "cmd:estado")], _nav()],
+    "panelservidormc": [[("🔑 Código de acceso", "cmd:token")], [("⬅️ Minecraft", "cmd:mc")] + _nav()],
+    "token": [[("🔗 Link del panel", "cmd:panelservidormc")], [("⬅️ Minecraft", "cmd:mc")] + _nav()],
+    "posestado": [[("🔄 Actualizar", "cmd:posestado")], [("⬅️ POS", "cmd:pos")] + _nav()],
+}
+
+
+def _ejecutar_con_base(comando: str) -> Respuesta:
 
     db = SessionLocal()
     try:
@@ -1867,11 +2210,19 @@ def _procesar_boton(boton: dict) -> None:
         return  # de un chat ajeno: ni se contesta
     telegram_api.responder_boton(boton.get("id", ""))
     respuesta = responder_boton(boton.get("data") or "", chat["id"])
-    if respuesta:
-        _enviar(chat["id"], respuesta)
+    if not respuesta:
+        return
+    # El menú cambia en el lugar (no llena el chat). Si no se puede (mensaje muy
+    # viejo, por ejemplo), se manda uno nuevo como antes.
+    message_id = (boton.get("message") or {}).get("message_id")
+    texto, botones = respuesta
+    if message_id and telegram_api.editar_mensaje(chat["id"], message_id, texto, botones):
+        return
+    _enviar(chat["id"], respuesta)
 
 
 def _loop(detener: threading.Event) -> None:
+    telegram_api.configurar_comandos(COMANDOS_MENU)
     offset = None
     espera = 5
     while not detener.is_set():
