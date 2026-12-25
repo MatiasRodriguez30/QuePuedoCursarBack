@@ -70,14 +70,52 @@ def enviar_mensaje(texto: str, chat_id: Optional[str] = None, botones: Optional[
         return False
     datos = {"chat_id": destino, "text": texto[:LIMITE_MENSAJE]}
     if botones:
-        datos["reply_markup"] = {"inline_keyboard": [
-            [_boton(t, d) for t, d in fila] for fila in botones
-        ]}
+        datos["reply_markup"] = _teclado(botones)
     try:
         r = _pedir("sendMessage", datos, timeout=10)
         return bool(r.get("ok"))
     except Exception as e:
         logger.warning("Telegram: no se pudo enviar el mensaje (%s: %s)", e.__class__.__name__, repr(getattr(e, "reason", ""))[:80])
+        return False
+
+
+def _teclado(botones: List[List[Tuple[str, str]]]) -> dict:
+    return {"inline_keyboard": [[_boton(t, d) for t, d in fila] for fila in botones]}
+
+
+def editar_mensaje(chat_id, message_id, texto: str, botones: Optional[List[List[Tuple[str, str]]]] = None) -> bool:
+    """Reemplaza el texto y los botones de un mensaje del bot (al tocar un botón
+    el menú cambia en el lugar, sin llenar el chat de mensajes). Devuelve True si
+    quedó como se pidió (también si ya estaba igual); False si hay que mandar uno
+    nuevo. Nunca levanta excepciones."""
+    if not message_id:
+        return False
+    datos = {"chat_id": chat_id, "message_id": message_id, "text": texto[:LIMITE_MENSAJE],
+             "reply_markup": _teclado(botones or [])}
+    try:
+        return bool(_pedir("editMessageText", datos, timeout=10).get("ok"))
+    except urllib.error.HTTPError as e:
+        try:
+            detalle = e.read().decode("utf-8", "replace")
+        except Exception:
+            detalle = ""
+        if e.code == 400 and "message is not modified" in detalle:
+            return True
+        logger.info("Telegram: no se pudo editar un mensaje (HTTP %s)", e.code)
+        return False
+    except Exception as e:
+        logger.warning("Telegram: no se pudo editar un mensaje (%s)", e.__class__.__name__)
+        return False
+
+
+def configurar_comandos(comandos: List[Tuple[str, str]]) -> bool:
+    """Carga la lista que Telegram muestra al tocar «/» o el botón Menú.
+    Nunca levanta excepciones."""
+    try:
+        datos = {"commands": [{"command": c, "description": d} for c, d in comandos]}
+        return bool(_pedir("setMyCommands", datos, timeout=10).get("ok"))
+    except Exception as e:
+        logger.warning("Telegram: no se pudo cargar el menú de comandos (%s)", e.__class__.__name__)
         return False
 
 

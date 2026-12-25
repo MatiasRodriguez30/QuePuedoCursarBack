@@ -6,7 +6,7 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
 
-from app import auth, models, schemas
+from app import auth, models, schemas, visitas_progreso
 from app.database import get_db
 
 router = APIRouter(tags=["Perfil Público"])
@@ -146,6 +146,24 @@ def ver_perfil_publico(
     carrera = _resolver_carrera(db, usuario)
     if not carrera:
         raise HTTPException(status_code=404, detail="No hay una carrera disponible para mostrar")
+
+    # Registro interno de visita + alerta en Telegram (nunca rompe la respuesta pública)
+    try:
+        ip = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "")
+        referer = request.query_params.get("ref") or request.headers.get("referer") or ""
+        visitas_progreso.registrar_y_notificar(
+            db,
+            usuario=usuario,
+            codigo=codigo_norm,
+            ip=ip,
+            user_agent=request.headers.get("user-agent", ""),
+            referer=referer,
+            pais=request.headers.get("cf-ipcountry"),
+            ciudad=request.headers.get("cf-ipcity"),
+            region=request.headers.get("cf-region"),
+        )
+    except Exception:
+        pass
 
     materias = (
         db.query(models.Materia)

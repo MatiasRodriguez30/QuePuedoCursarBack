@@ -71,6 +71,8 @@ Un bot personal que corre **dentro del mismo proceso de uvicorn** (un hilo con l
 | `/posalta` | Alta de un usuario del POS: pide el nombre, el rol (botones) y la contraseña, que se escribe o se genera al azar con un botón. El mensaje con la contraseña escrita se borra del chat apenas se lee. **Es el único lugar donde se crean usuarios del POS** |
 | `/posusuarios` | Lista los usuarios del POS con botones para cambiarle la contraseña (escrita o al azar) o borrarlo (pide confirmación) |
 | `/posestado` | Dominio público del POS y cantidad de usuarios |
+| **Agentes IA** | |
+| `/artex` | ARTEX (pentest autónomo): estado y botones para **despertarlo** o **dormirlo**. Se duerme solo a los 15 min sin actividad y se despierta desde el botón (o con `/artex`) |
 | **El equipo** | |
 | `/pc` | El equipo: batería (si está enchufado/cargando), temperatura de la CPU, carga, RAM, discos, señal Wi-Fi, consumo y uptime |
 | `/consumo` | Cuánta energía gasta ahora (ver nota abajo) |
@@ -86,6 +88,8 @@ Además manda por Telegram: el recordatorio de las 21:00 (el mismo contenido que
 **Alerta de temperatura:** avisa si la CPU se mantiene en 90 °C o más durante más de 2 minutos (un pico corto es normal: al empezar una carga el firmware deja subir la CPU unos 27 s antes de aplicar el límite de potencia), y avisa una vez más cuando baja de 80 °C. Una sola alerta por episodio.
 
 **POS Takana:** el POS corre en el mismo servidor (`POS_API_URL`, por defecto `http://127.0.0.1:8060`) y expone rutas `/api/interno/usuarios` que sólo aceptan pedidos locales con la cabecera `X-Interno-Token`; lo que llega por el túnel de Cloudflare se rechaza aunque traiga el token. `POS_INTERNO_TOKEN` en el `.env` del bot tiene que ser igual al `INTERNO_TOKEN` del `.env` del POS; sin él, `/pos` lo explica y no hace nada. El bot sólo le habla a una dirección local, así el token nunca sale del equipo.
+
+**ARTEX:** `/artex` habla con `artex-control.service` (127.0.0.1:47992), que despierta los contenedores con `docker compose up -d` y los duerme con `docker compose stop`. El apagado automático tras 15 minutos sin actividad lo hace `despertador.service` (grupo `artex` en `/srv/datos/despertador/grupos.json`), que también apaga PostgreSQL de ARTEX.
 
 **Panel del servidor de Minecraft:** `/panelservidormc` y `/token` hablan con el panel que corre en el mismo servidor (`PANEL_MC_URL`, por defecto `https://192.168.1.44:8443`; `PANEL_MC_URL_TAILSCALE` y `PANEL_MC_USUARIO` son opcionales). `/token` hace `POST /api/telegram/request` al panel con el nombre de usuario; el panel manda el código por Telegram (no pasa por acá). El panel usa un certificado autofirmado, así que no se valida, y por eso el bot solo le habla a una IP privada. Código y pruebas del panel en el repo del servidor de Minecraft.
 

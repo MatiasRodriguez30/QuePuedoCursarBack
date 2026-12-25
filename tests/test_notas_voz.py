@@ -143,7 +143,7 @@ def test_nota_de_voz(bot, monkeypatch):
     db, _ = bot
     enviados = []
     monkeypatch.setattr(telegram_api, "descargar_archivo", lambda fid: b"OGG")
-    monkeypatch.setattr(notas_voz, "transcribir", lambda audio: "Mañana a las 9 dentista")
+    monkeypatch.setattr(notas_voz, "transcribir", lambda audio, pista=None: "Mañana a las 9 dentista")
     monkeypatch.setattr(telegram_bot, "_enviar", lambda chat, r: enviados.append(r))
     telegram_bot._procesar_voz(CHAT, "FILE")
     assert "Dentista" in enviados[0][0] and "🗣️" in enviados[0][0]
@@ -154,7 +154,7 @@ def test_transcriptor_caido(bot, monkeypatch):
     enviados = []
     monkeypatch.setattr(telegram_api, "descargar_archivo", lambda fid: b"OGG")
 
-    def caido(audio):
+    def caido(audio, pista=None):
         raise notas_voz.TranscriptorCaido()
     monkeypatch.setattr(notas_voz, "transcribir", caido)
     monkeypatch.setattr(telegram_bot, "_enviar", lambda chat, r: enviados.append(r))

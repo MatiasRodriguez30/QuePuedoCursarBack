@@ -125,7 +125,8 @@ def test_sin_chat_id_configurado_no_responde_a_nadie(monkeypatch, bot_db):
 
 def test_ayuda_y_comando_desconocido(configurado, bot_db):
     assert "/hoy" in telegram_bot.responder("/ayuda", CHAT)
-    assert telegram_bot.responder("/start", CHAT) == telegram_bot.AYUDA
+    assert telegram_bot.responder("/start", CHAT).startswith("🎛️ Centro de Control")
+    assert telegram_bot.responder("/menu", CHAT).startswith("🎛️ Centro de Control")
     assert telegram_bot.responder("/lo-que-sea", CHAT).startswith("No entendí")
 
 
@@ -195,7 +196,7 @@ def test_estado_incluye_las_secciones_y_no_muestra_secretos(configurado, bot_db,
 def test_mensaje_viejo_se_ignora_y_el_reciente_se_responde(configurado, bot_db, monkeypatch):
     _usuario(bot_db, "dueno@mail.com")
     enviados = []
-    monkeypatch.setattr(telegram_api, "enviar_mensaje", lambda texto, chat_id=None: enviados.append((chat_id, texto)) or True)
+    monkeypatch.setattr(telegram_api, "enviar_mensaje", lambda texto, chat_id=None, botones=None: enviados.append((chat_id, texto)) or True)
     ahora = telegram_bot.time.time()
 
     telegram_bot._procesar_update({"update_id": 1, "message": {"text": "/hoy", "chat": {"id": 555}, "date": ahora - 3600}})
@@ -337,7 +338,7 @@ def test_mc_muestra_el_estado_del_panel_y_sus_comandos(configurado, bot_db, monk
     monkeypatch.setattr(telegram_bot, "_probar_panel_mc", lambda: "disponible")
     texto, botones = telegram_bot.responder_completo("/mc", CHAT)
     assert "Panel: disponible" in texto and "/panelservidormc" in texto
-    assert ("Código de acceso", "cmd:token") in botones[0]
+    assert "cmd:token" in _datos(botones[:1])
 
 
 def test_probar_panel_mc_distingue_disponible_y_caido(monkeypatch):
@@ -357,12 +358,37 @@ def _datos(botones):
     return [d for fila in botones for _, d in fila]
 
 
-SERVICIOS = ["cmd:agenda", "cmd:qpc", "cmd:mc", "cmd:pos", "cmd:streaming", "cmd:campus", "cmd:agentes", "cmd:agy2", "cmd:panel", "cmd:arqui", "cmd:portfolio"]
+SERVICIOS = ["cmd:agenda", "cmd:qpc", "cmd:mc", "cmd:pos", "cmd:streaming", "cmd:campus", "cmd:agentes",
+             "cmd:agy2", "cmd:artex", "cmd:panel", "cmd:arqui", "cmd:portfolio", "cmd:ingles", "cmd:descargas", "cmd:pc"]
+INICIO = ["cmd:agenda", "cmd:hoy", "cmd:facultad", "cmd:homelab", "cmd:trabajo", "cmd:ia", "cmd:ayuda", "cmd:servicios"]
 
 
 def test_servicios_ofrece_cada_servicio_con_botones(configurado, bot_db):
     texto, botones = telegram_bot.responder_completo("/servicios", CHAT)
-    assert _datos(botones) == SERVICIOS
+    assert _datos(botones) == INICIO
+    alcanzables = set(_datos(botones))
+    for seccion in ("facultad", "homelab", "trabajo", "ia"):
+        _, sub = telegram_bot.responder_boton("cmd:" + seccion, CHAT)
+        alcanzables |= set(_datos(sub))
+        assert _datos(sub)[-1] == "cmd:servicios"  # siempre se puede volver al inicio
+    assert set(SERVICIOS) <= alcanzables
+
+
+@pytest.mark.parametrize("pantalla, seccion", [("qpc", "facultad"), ("campus", "facultad"), ("panel", "homelab"),
+                                               ("pos", "trabajo"), ("agentes", "ia"), ("artex", "ia")])
+def test_cada_pantalla_vuelve_a_su_seccion_y_al_inicio(configurado, bot_db, monkeypatch, pantalla, seccion):
+    monkeypatch.setattr(telegram_bot, "_llamar_agentes", lambda *a, **k: None)
+    monkeypatch.setattr(telegram_bot, "_llamar_artex", lambda *a, **k: None)
+    _, botones = telegram_bot.responder_boton("cmd:" + pantalla, CHAT)
+    assert _datos(botones)[-2:] == ["cmd:" + seccion, "cmd:servicios"]
+
+
+@pytest.mark.parametrize("comando", ["hoy", "manana", "cursar", "pc", "consumo", "panelservidormc", "posestado"])
+def test_comandos_sueltos_traen_botones_para_seguir(configurado, bot_db, monkeypatch, comando):
+    monkeypatch.setattr(telegram_bot, "_pedir_pos", lambda *a, **k: ([], None))
+    monkeypatch.setattr(telegram_bot, "_probar_url", lambda *a, **k: "OK")
+    _, botones = telegram_bot.responder_completo("/" + comando, CHAT)
+    assert botones and _datos(botones)[-1] == "cmd:servicios"
 
 
 def test_cada_servicio_tiene_sus_comandos(configurado, bot_db, monkeypatch):
@@ -422,7 +448,36 @@ def test_toque_de_boton_se_contesta_y_responde_con_botones(configurado, bot_db, 
     telegram_bot._procesar_update({"update_id": 1, "callback_query": {
         "id": "cb1", "data": "cmd:servicios", "message": {"chat": {"id": 555}}}})
     assert contestados == ["cb1"]
-    assert enviados[0][0] == 555 and _datos(enviados[0][1]) == SERVICIOS
+    assert enviados[0][0] == 555 and _datos(enviados[0][1]) == INICIO
+
+
+def test_toque_de_boton_edita_el_mismo_mensaje(configurado, bot_db, monkeypatch):
+    editados, enviados = [], []
+    monkeypatch.setattr(telegram_api, "responder_boton", lambda cid: None)
+    monkeypatch.setattr(telegram_api, "enviar_mensaje", lambda *a, **k: enviados.append(a) or True)
+    monkeypatch.setattr(telegram_api, "editar_mensaje", lambda chat, mid, texto, botones: editados.append((chat, mid, botones)) or True)
+    telegram_bot._procesar_update({"update_id": 1, "callback_query": {
+        "id": "cb1", "data": "cmd:homelab", "message": {"chat": {"id": 555}, "message_id": 42}}})
+    assert enviados == [] and editados[0][:2] == (555, 42) and "cmd:descargas" in _datos(editados[0][2])
+
+    # Si Telegram no deja editar, se manda un mensaje nuevo.
+    monkeypatch.setattr(telegram_api, "editar_mensaje", lambda *a, **k: False)
+    telegram_bot._procesar_update({"update_id": 2, "callback_query": {
+        "id": "cb2", "data": "cmd:homelab", "message": {"chat": {"id": 555}, "message_id": 42}}})
+    assert len(enviados) == 1
+
+
+def test_editar_mensaje_tolera_que_no_haya_cambios(configurado, monkeypatch):
+    def falso(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {},
+                                     io.BytesIO(b'{"ok":false,"description":"Bad Request: message is not modified"}'))
+    monkeypatch.setattr(telegram_api.urllib.request, "urlopen", falso)
+    assert telegram_api.editar_mensaje(555, 42, "igual", [[("A", "a")]]) is True
+
+    def otro_error(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(b'{"description":"message to edit not found"}'))
+    monkeypatch.setattr(telegram_api.urllib.request, "urlopen", otro_error)
+    assert telegram_api.editar_mensaje(555, 42, "x") is False
 
 
 # ─── Tablero de agentes (agy) ─────────────────────────────────────────────────
@@ -581,12 +636,12 @@ def test_busqueda_muestra_el_estado_y_ofrece_el_boton_contrario(pos):
     respuestas[("GET", "/api/interno/busqueda")] = (200, {"activa": True, "ram_mb": 235, "productos": 92, "con_vector": 92})
     texto, botones = telegram_bot.responder_completo("/posbusqueda", CHAT)
     assert "prendida" in texto and "235 MB" in texto and "92 de 92" in texto
-    assert _datos(botones) == ["pos:busqueda:apagar"]
+    assert _datos(botones[:1]) == ["pos:busqueda:apagar"]
 
     respuestas[("POST", "/api/interno/busqueda/apagar")] = (200, {"activa": False, "ram_mb": None, "productos": 92, "con_vector": 92})
     texto, botones = telegram_bot.responder_boton("pos:busqueda:apagar", CHAT)
     assert pedidos[-1] == ("POST", "/api/interno/busqueda/apagar", None)
-    assert "apagada" in texto and _datos(botones) == ["pos:busqueda:encender"]
+    assert "apagada" in texto and _datos(botones[:1]) == ["pos:busqueda:encender"]
 
     assert telegram_bot.responder_boton("pos:busqueda:borrar", CHAT) is None
     assert len(pedidos) == 2
@@ -674,7 +729,7 @@ def test_practica_arquitectura_muestra_el_link(configurado, bot_db, monkeypatch)
     texto, botones = telegram_bot.responder_boton("cmd:arqui", CHAT)
     assert "https://arqui.matidevs.site" in texto
     assert "0 (nadie conectado)" in texto
-    assert _datos(botones) == ["cmd:arqui", "cmd:servicios"]
+    assert _datos(botones) == ["cmd:arqui", "cmd:facultad", "cmd:servicios"]
 
 
 def test_practica_arquitectura_muestra_sesiones_y_ubicaciones(configurado, bot_db, monkeypatch):
@@ -699,4 +754,75 @@ def test_practica_arquitectura_muestra_sesiones_y_ubicaciones(configurado, bot_d
     assert "3 sesiones" in texto
     assert "Mendoza (Redes del Oeste S.A.) (×2)" in texto
     assert "Las Heras, Mendoza (Telefónica de Argentina)" in texto
-    assert _datos(botones) == ["cmd:arqui", "cmd:servicios"]
+    assert _datos(botones) == ["cmd:arqui", "cmd:facultad", "cmd:servicios"]
+
+
+# ─── Descargador (aria2) ──────────────────────────────────────────────────────
+
+def _acciones(botones):
+    return [dato for fila in botones for _, dato in fila]
+
+
+@pytest.mark.parametrize("info, esperado, boton", [
+    (None, "no responde", None),
+    ({"running": False, "libre": 1024 ** 3}, "Apagado", "descargas:start"),
+    ({"running": True, "libre": 0, "descargas": None}, "Arrancando", "descargas:stop"),
+    ({"running": True, "libre": 0, "descargas": []}, "Sin descargas", "descargas:stop"),
+    ({"running": True, "libre": 0, "descargas": [
+        {"nombre": "a.iso", "hecho": 50, "total": 100, "velocidad": 1024 ** 2},
+        {"nombre": "b.iso", "hecho": 0, "total": 0, "velocidad": 0}]}, "a.iso — 50.0% a 1.0 MB/s", "descargas:stop"),
+])
+def test_descargas_menu(monkeypatch, info, esperado, boton):
+    monkeypatch.setattr(telegram_bot, "_llamar_descargas", lambda *a, **k: info)
+    texto, botones = telegram_bot._ejecutar("descargas", CHAT)
+    assert esperado in texto
+    acciones = [a for a in _acciones(botones) if a.startswith("descargas:")]
+    assert acciones == ([boton] if boton else [])
+
+
+@pytest.mark.parametrize("accion", ["start", "stop"])
+def test_descargas_botones(monkeypatch, accion):
+    llamadas = []
+    monkeypatch.setattr(telegram_bot, "_llamar_descargas",
+                        lambda m, r, **k: llamadas.append((m, r)) or {"ok": True, "running": accion == "start", "descargas": []})
+    telegram_bot._boton_descargas(accion)
+    assert llamadas[0] == ("POST", f"/{accion}")
+    monkeypatch.setattr(telegram_bot, "_llamar_descargas", lambda *a, **k: None)
+    texto, botones = telegram_bot._boton_descargas(accion)
+    assert "No se pudo" in texto and f"descargas:{accion}" in _acciones(botones)
+
+
+def test_descargas_figura_en_servicios():
+    assert "cmd:descargas" in _acciones(telegram_bot._menu_seccion("homelab")[1])
+
+
+# ─── ARTEX ────────────────────────────────────────────────────────────────────
+
+def test_artex_figura_en_agentes_ia():
+    assert "cmd:artex" in _acciones(telegram_bot._menu_seccion("ia")[1])
+
+
+@pytest.mark.parametrize("info, esperado, boton", [
+    (None, "no responde", None),
+    ({"running": False}, "Dormido", "artex:start"),
+    ({"running": True, "url": "http://192.168.1.44:8787"}, "Despierto", "artex:stop"),
+])
+def test_artex_menu(monkeypatch, info, esperado, boton):
+    monkeypatch.setattr(telegram_bot, "_llamar_artex", lambda *a, **k: info)
+    texto, botones = telegram_bot._ejecutar("artex", CHAT)
+    assert esperado in texto
+    acciones = [a for a in _acciones(botones) if a.startswith("artex:")]
+    assert acciones == ([boton] if boton else [])
+
+
+@pytest.mark.parametrize("accion", ["start", "stop"])
+def test_artex_botones(monkeypatch, accion):
+    llamadas = []
+    monkeypatch.setattr(telegram_bot, "_llamar_artex",
+                        lambda m, r, **k: llamadas.append((m, r)) or {"ok": True, "running": accion == "start"})
+    texto, botones = telegram_bot._boton_artex(accion, CHAT)
+    assert llamadas[0] == ("POST", f"/{accion}")
+    assert "Dormido" in texto or "Despierto" in texto
+    monkeypatch.setattr(telegram_bot, "_llamar_artex", lambda *a, **k: None)
+    texto, botones = telegram_bot._boton_artex(accion, CHAT)
+    assert "No se pudo" in texto and f"artex:{accion}" in _acciones(botones)

@@ -21,6 +21,7 @@ from concurrent import futures
 import re
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -503,12 +504,15 @@ class TranscriptorCaido(Exception):
     """El servicio local de transcripción no responde."""
 
 
-def transcribir(audio: bytes, timeout: int = 600) -> str:
+def transcribir(audio: bytes, timeout: int = 600, pista: Optional[str] = None) -> str:
     """Manda el audio al transcriptor local (127.0.0.1, el mismo servidor) y
     devuelve el texto. El audio no sale de la máquina."""
+    headers = {"Content-Type": "application/octet-stream", "User-Agent": "TelegramBot/1.0"}
+    if pista:
+        headers["X-Prompt"] = urllib.parse.quote(pista, safe="")
     req = urllib.request.Request(
         TRANSCRIPTOR_URL, data=audio, method="POST",
-        headers={"Content-Type": "application/octet-stream", "User-Agent": "TelegramBot/1.0"},
+        headers=headers,
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

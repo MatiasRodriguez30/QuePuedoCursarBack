@@ -79,6 +79,9 @@ def aplicar_migraciones(engine) -> None:
     _agregar_columna_si_falta(
         engine, "usuarios", "perfil_publico_nombre", "perfil_publico_nombre VARCHAR", "prePerfilPublicoNombre"
     )
+    _agregar_columna_si_falta(
+        engine, "perfil_publico_visitas", "ciudad", "ciudad VARCHAR(120)", "preVisitaCiudad"
+    )
     with engine.begin() as conn:
         tablas = {fila[0] for fila in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'")).fetchall()}
         if "usuarios" in tablas:
