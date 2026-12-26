@@ -739,15 +739,15 @@ def test_practica_arquitectura_muestra_sesiones_y_ubicaciones(configurado, bot_d
         lambda: {
             "online": 3,
             "sesiones": [
-                {"ip": "45.175.162.48", "desde": 1},
-                {"ip": "45.175.162.48", "desde": 2},
-                {"ip": "201.254.62.57", "desde": 3},
+                {"ip": "203.0.113.10", "desde": 1},
+                {"ip": "203.0.113.10", "desde": 2},
+                {"ip": "203.0.113.20", "desde": 3},
             ],
         },
     )
     mapa = {
-        "45.175.162.48": "Mendoza (Redes del Oeste S.A.)",
-        "201.254.62.57": "Las Heras, Mendoza (Telefónica de Argentina)",
+        "203.0.113.10": "Mendoza (Redes del Oeste S.A.)",
+        "203.0.113.20": "Las Heras, Mendoza (Telefónica de Argentina)",
     }
     monkeypatch.setattr(telegram_bot, "_ubicacion_ip", lambda ip: mapa[ip])
     texto, botones = telegram_bot.responder_boton("cmd:arqui", CHAT)
