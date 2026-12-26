@@ -1,7 +1,8 @@
 """
 Registro interno de visitas al perfil público (/p/<codigo>) con alertas en Telegram.
 No guarda IPs crudas: usa hash diario con sal (igual que app/portfolio.py) y sólo
-conserva la ubicación aproximada (ciudad/provincia/país).
+conserva la ubicación aproximada (ciudad/provincia/país; en Mendoza, el departamento).
+Para ubicarla consulta la IP en ip-api.com y, si es de Mendoza, también en db-ip.com.
 """
 import ipaddress
 import json
@@ -19,7 +20,7 @@ from urllib.parse import urlparse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app import models, portfolio, telegram_api
+from app import departamentos_mendoza, models, portfolio, telegram_api
 from app.database import SessionLocal
 from app.scheduler import _ahora_argentina
 
@@ -85,6 +86,8 @@ def formatear_ubicacion(pais: Optional[str], ciudad: Optional[str] = None) -> st
 def _armar_ciudad(ciudad: Optional[str], region: Optional[str]) -> Optional[str]:
     c = (ciudad or "").strip()
     r = (region or "").strip()
+    if departamentos_mendoza.es_mendoza(r):
+        return departamentos_mendoza.describir(c)[:120]
     if c and r and c.lower() != r.lower():
         return f"{c}, {r}"[:120]
     return (c or r or None)[:120] if (c or r) else None
@@ -100,6 +103,25 @@ def _es_ip_publica(ip: str) -> bool:
         return False
 
 
+def _pedir_json(url: str) -> dict:
+    req = urllib.request.Request(url, headers={"User-Agent": "QuePuedoCursar/1.0"})
+    with urllib.request.urlopen(req, timeout=3.0) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _localidad_mendoza(ip: str) -> Optional[str]:
+    """Localidad según db-ip.com, que distingue los departamentos del Gran Mendoza
+    (ip-api suele decir sólo «Mendoza»). Devuelve None si falla o si no coincide en la
+    provincia: con datos móviles a veces la ubica en Buenos Aires."""
+    try:
+        data = _pedir_json(f"https://api.db-ip.com/v2/free/{urllib.parse.quote(ip)}")
+        if data.get("countryCode") == "AR" and departamentos_mendoza.es_mendoza(data.get("stateProv")):
+            return (data.get("city") or "").strip() or None
+    except Exception:
+        logger.debug("db-ip no respondió para una visita pública")
+    return None
+
+
 def _resolver_ubicacion(
     ip: str,
     pais_header: Optional[str],
@@ -110,13 +132,11 @@ def _resolver_ubicacion(
     if not re.fullmatch(r"[A-Z]{2}", pais) or pais in ("XX", "T1"):
         pais = None
 
-    ciudad = _armar_ciudad(ciudad_header, region_header)
-    if ciudad:
-        return pais, ciudad
-
+    ciudad, region = ciudad_header, region_header
     if not _es_ip_publica(ip):
-        return pais, None
+        return pais, _armar_ciudad(ciudad, region)
 
+    ip = ip.strip()
     ahora = time.monotonic()
     with _geo_lock:
         cached = _geo_cache.get(ip)
@@ -124,22 +144,23 @@ def _resolver_ubicacion(
             return cached[1] or pais, cached[2]
 
     geo_pais = pais
-    geo_ciudad = None
-    try:
-        url = (
-            f"http://ip-api.com/json/{urllib.parse.quote(ip.strip())}"
-            "?fields=status,countryCode,regionName,city&lang=es"
-        )
-        req = urllib.request.Request(url, headers={"User-Agent": "QuePuedoCursar/1.0"})
-        with urllib.request.urlopen(req, timeout=3.0) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        if data.get("status") == "success":
-            cc = (data.get("countryCode") or "").strip().upper()
-            if re.fullmatch(r"[A-Z]{2}", cc):
-                geo_pais = cc
-            geo_ciudad = _armar_ciudad(data.get("city"), data.get("regionName"))
-    except Exception:
-        logger.debug("No se pudo geolocalizar IP para visita pública")
+    if not _armar_ciudad(ciudad, region):
+        try:
+            data = _pedir_json(
+                f"http://ip-api.com/json/{urllib.parse.quote(ip)}"
+                "?fields=status,countryCode,regionName,city&lang=es"
+            )
+            if data.get("status") == "success":
+                cc = (data.get("countryCode") or "").strip().upper()
+                if re.fullmatch(r"[A-Z]{2}", cc):
+                    geo_pais = cc
+                ciudad, region = data.get("city"), data.get("regionName")
+        except Exception:
+            logger.debug("No se pudo geolocalizar IP para visita pública")
+
+    if geo_pais in (None, "AR") and departamentos_mendoza.es_mendoza(region):
+        ciudad = _localidad_mendoza(ip) or ciudad
+    geo_ciudad = _armar_ciudad(ciudad, region)
 
     with _geo_lock:
         if len(_geo_cache) > 1000:
@@ -264,7 +285,7 @@ def registrar_y_notificar(
         disp_txt = "Móvil" if disp == "movil" else "Escritorio"
         alerta = (
             f"Nueva visita a tu progreso ({nombre_mostrar})\n"
-            f"Ubicación: {ubicacion_txt}\n"
+            f"Ubicación aprox.: {ubicacion_txt}\n"
             f"Origen: {origen} · {disp_txt}\n"
             f"Total: {total_visitas} visitas · {total_personas} personas"
         )
